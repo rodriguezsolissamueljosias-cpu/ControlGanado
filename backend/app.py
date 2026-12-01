@@ -1,8 +1,9 @@
-from flask import Flask, request, jsonify
+from flask import Flask, request, jsonify, send_from_directory
 from flask_cors import CORS
 
 import sqlite3
 import os
+from pathlib import Path
 from datetime import date, timedelta
 
 try:
@@ -61,7 +62,9 @@ crear_base_datos()
 
 @app.route("/")
 def inicio():
-
+    if os.environ.get("VERCEL"):
+        directorio_publico = Path(__file__).resolve().parent.parent / "public"
+        return send_from_directory(directorio_publico, "index.html")
     return {
         "sistema": "Control Ganado",
         "estado": "funcionando"
