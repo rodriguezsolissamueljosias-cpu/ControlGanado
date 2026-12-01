@@ -34,6 +34,24 @@ el proveedor puede requerir que el puerto se lea de la variable `PORT`.
 El backend mantiene desactivado el modo de depuración y limita las solicitudes
 del navegador a los orígenes configurados. No uses `*` como origen permitido.
 
+## Desplegar la aplicación completa en Vercel
+
+Este repositorio incluye un entrypoint Flask (`pyproject.toml`) y prepara los
+archivos de `frontend/` en `public/` durante el build. Al importar el repo en
+Vercel, selecciona **Flask** y deja el directorio raíz del proyecto en la raíz
+del repositorio; no lo cambies a `frontend/`. Vercel usará Python 3.12 y el
+build definido en `pyproject.toml`.
+
+La interfaz usa automáticamente el mismo dominio para llamar a la API en
+Vercel, y conserva `http://127.0.0.1:5000` para desarrollo local.
+
+**Importante:** en Vercel la app usa `/tmp/control_ganado.db` por defecto. Ese
+almacenamiento es temporal y no se comparte de forma durable entre funciones;
+esta configuración sirve para validar el despliegue, pero no para conservar
+datos de producción. Para usarla con ganado real, hay que conectar una base de
+datos persistente antes de cargar información. La base SQLite local no se
+publica.
+
 ## Manejo de crías
 
 Las crías nuevas aparecen en **Terneros y crías**. Desde la ficha se pueden

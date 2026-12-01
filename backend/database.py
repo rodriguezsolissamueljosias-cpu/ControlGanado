@@ -1,11 +1,16 @@
 import sqlite3
+import os
 from pathlib import Path
 
-DB_PATH = str(
-    Path(__file__).resolve().parent.parent
-    / "database"
-    / "control_ganado.db"
-)
+DB_PATH = os.environ.get("CONTROL_GANADO_DATABASE_PATH")
+if DB_PATH is None:
+    DB_PATH = str(
+        Path("/tmp/control_ganado.db")
+        if os.environ.get("VERCEL")
+        else Path(__file__).resolve().parent.parent
+        / "database"
+        / "control_ganado.db"
+    )
 
 
 def crear_base_datos():

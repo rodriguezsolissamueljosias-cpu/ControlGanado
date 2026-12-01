@@ -14,6 +14,7 @@ database/*.db
 database/*.db-*
 database/*.sqlite*
 backups/
+public/
 
 .vscode/
 .DS_Store

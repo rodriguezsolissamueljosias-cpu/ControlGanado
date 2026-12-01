@@ -3,13 +3,12 @@ from flask_cors import CORS
 
 import sqlite3
 import os
-from pathlib import Path
 from datetime import date, timedelta
 
 try:
-    from .database import crear_base_datos
+    from .database import DB_PATH, crear_base_datos
 except ImportError:
-    from database import crear_base_datos
+    from database import DB_PATH, crear_base_datos
 
 app = Flask(__name__)
 
@@ -34,7 +33,13 @@ app.config["MAX_CONTENT_LENGTH"] = 1024 * 1024
 @app.before_request
 def validar_origen():
     origen = request.headers.get("Origin")
-    if request.path != "/" and origen not in ALLOWED_FRONTEND_ORIGINS:
+    origen_actual = request.host_url.rstrip("/")
+    if (
+        request.path != "/"
+        and origen is not None
+        and origen != origen_actual
+        and origen not in ALLOWED_FRONTEND_ORIGINS
+    ):
         return jsonify({
             "ok": False,
             "mensaje": "La solicitud debe provenir de una interfaz autorizada"
@@ -52,12 +57,6 @@ def agregar_encabezados_seguridad(respuesta):
     return respuesta
 
 crear_base_datos()
-
-DB_PATH = str(
-    Path(__file__).resolve().parent.parent
-    / "database"
-    / "control_ganado.db"
-)
 
 
 @app.route("/")
