@@ -1,0 +1,1364 @@
+let animales = [];
+
+let gestaciones = [];
+
+let proximosPartos = [];
+
+let partos = [];
+
+let vacunas = [];
+
+let celos = [];
+
+let alertas = [];
+
+function etapaAnimal(animal) {
+    return animal.etapa || "Ganado";
+}
+
+function animalesEnHato() {
+    return animales.filter(animal => etapaAnimal(animal) === "Ganado");
+}
+
+function animalesEnFinca() {
+    return animales.filter(animal => etapaAnimal(animal) !== "Vendido");
+}
+
+const API_BASE_URL = (
+    window.CONTROL_GANADO_API_URL || "http://127.0.0.1:5000"
+).replace(/\/+$/, "");
+
+const colores = [
+    "rojo",
+    "azul",
+    "verde",
+    "amarillo",
+    "naranja",
+    "blanco"
+];
+
+function colorAleatorio() {
+
+    return colores[
+        Math.floor(
+            Math.random() * colores.length
+        )
+    ];
+
+}
+
+function escaparHTML(valor) {
+    const caracteres = {
+        "&": "&amp;",
+        "<": "&lt;",
+        ">": "&gt;",
+        '"': "&quot;",
+        "'": "&#39;"
+    };
+    return String(valor == null ? "" : valor).replace(
+        /[&<>"']/g,
+        caracter => caracteres[caracter]
+    );
+}
+
+function mostrarAvisoOperacion(mensaje, esError) {
+    const contenido = document.getElementById("contenido");
+    if (!contenido) return;
+
+    const avisoAnterior = document.getElementById("avisoOperacion");
+    if (avisoAnterior) avisoAnterior.remove();
+
+    const aviso = document.createElement("div");
+    aviso.id = "avisoOperacion";
+    aviso.className = esError
+        ? "aviso-operacion aviso-error"
+        : "aviso-operacion";
+    aviso.setAttribute("role", esError ? "alert" : "status");
+    aviso.textContent = mensaje;
+    contenido.prepend(aviso);
+}
+
+async function cargarAnimales() {
+
+    try {
+
+        const respuesta =
+            await fetch(
+                `${API_BASE_URL}/animales`
+            );
+
+        animales =
+            await respuesta.json();
+
+    } catch (error) {
+
+        console.error(error);
+
+    }
+
+}
+
+async function cargarGestaciones() {
+    try {
+        const respuesta = await fetch(`${API_BASE_URL}/gestaciones`);
+        gestaciones = await respuesta.json();
+    } catch (error) {
+        console.error(error);
+    }
+}
+
+async function cargarPartos() {
+    try {
+        const [proximosRespuesta, partosRespuesta] = await Promise.all([
+            fetch(`${API_BASE_URL}/partos/proximos`),
+            fetch(`${API_BASE_URL}/partos`)
+        ]);
+        proximosPartos = await proximosRespuesta.json();
+        partos = await partosRespuesta.json();
+    } catch (error) {
+        console.error(error);
+    }
+}
+
+async function cargarVacunas() {
+    try {
+        const respuesta = await fetch(`${API_BASE_URL}/vacunas`);
+        vacunas = await respuesta.json();
+    } catch (error) {
+        console.error(error);
+    }
+}
+
+async function cargarCelos() {
+    try {
+        const respuesta = await fetch(`${API_BASE_URL}/celos`);
+        celos = await respuesta.json();
+    } catch (error) {
+        console.error(error);
+    }
+}
+
+async function cargarAlertas() {
+    try {
+        const respuesta = await fetch(`${API_BASE_URL}/alertas`);
+        alertas = await respuesta.json();
+    } catch (error) {
+        console.error(error);
+    }
+}
+
+function mostrarInicio() {
+    document.getElementById("contenido").innerHTML = `
+
+    <div class="card">
+
+        <h1>
+            Control Ganado
+        </h1>
+
+        <br>
+
+        <p>
+            Administración y control de animales.
+        </p>
+
+        <div class="dashboard">
+
+            <div class="dashboard-card">
+
+                <h3>
+                    Total Animales
+                </h3>
+
+                <span>
+                    ${animalesEnFinca().length}
+                </span>
+
+            </div>
+
+            <div class="dashboard-card">
+                <h3>Próximos 30 días</h3>
+                <span>${alertas.filter(a => a.dias <= 30).length}</span>
+            </div>
+
+        </div>
+
+        <br>
+
+        <div class="card">
+            <h2>Alertas reproductivas</h2>
+            <div id="listaAlertasInicio"></div>
+        </div>
+
+    </div>
+
+    `;
+    cargarAlertasInicio();
+
+}
+
+async function cargarAlertasInicio() {
+    await cargarAlertas();
+    const contenedor = document.getElementById("listaAlertasInicio");
+    if (!contenedor) return;
+    contenedor.innerHTML = alertas.length
+        ? `<div class="tabla-responsive"><table class="tabla">
+            <thead><tr><th>Tipo</th><th>Arete</th><th>Fecha aproximada</th><th>Días</th></tr></thead>
+            <tbody>${alertas.map(a => `
+                <tr>
+                    <td>${a.tipo === "celo" ? "Celo" : "Parto"}</td>
+                    <td>${a.arete}</td>
+                    <td>${a.fecha}</td>
+                    <td>${a.dias} días</td>
+                </tr>`).join("")}</tbody>
+        </table></div>`
+        : `<p>No hay alertas reproductivas próximas.</p>`;
+}
+
+function mostrarCrear() {
+
+    document.getElementById(
+        "contenido"
+    ).innerHTML = `
+
+    <div class="card formulario">
+
+        <h1>
+            Nuevo Animal
+        </h1>
+
+        <br>
+
+        <label>
+            Número de Arete
+        </label>
+
+        <input
+            id="numeroArete"
+            placeholder="Número de arete">
+
+        <label>
+            Raza
+        </label>
+
+        <input
+            id="raza"
+            placeholder="Raza">
+
+        <label>Color del pelaje (opcional)</label>
+        <input id="colorPelaje"
+               placeholder="Ej. café, negro con blanco">
+
+        <label>
+            Sexo
+        </label>
+
+        <select id="sexo">
+
+            <option value="">
+                Seleccione sexo
+            </option>
+
+            <option value="Hembra">
+                Hembra
+            </option>
+
+            <option value="Macho">
+                Macho
+            </option>
+
+        </select>
+
+        <label>
+            Fecha de Nacimiento
+        </label>
+
+        <input
+            id="fechaNacimiento"
+            type="date">
+
+        <label>Arete de la madre (opcional)</label>
+        <input id="areteMadre" placeholder="Arete de la madre">
+
+        <label>Arete del padre (opcional)</label>
+        <input id="aretePadre" placeholder="Arete del padre">
+
+        <label>
+            Descripción
+        </label>
+
+        <textarea
+            id="observaciones"
+            placeholder="Observaciones">
+        </textarea>
+
+        <button
+            onclick="guardarAnimal()">
+
+            Guardar Animal
+
+        </button>
+
+    </div>
+
+    `;
+
+}
+
+async function guardarAnimal() {
+
+    const numero =
+        document.getElementById(
+            "numeroArete"
+        ).value.trim();
+
+    if (numero === "") {
+
+        alert(
+            "Ingrese el número de arete"
+        );
+
+        return;
+    }
+
+    const animal = {
+
+        arete: numero,
+
+        raza:
+            document.getElementById(
+                "raza"
+            ).value,
+
+        color_pelaje:
+            document.getElementById("colorPelaje").value.trim(),
+
+        sexo:
+            document.getElementById(
+                "sexo"
+            ).value,
+
+        fecha_nacimiento:
+            document.getElementById(
+                "fechaNacimiento"
+            ).value,
+
+        observaciones:
+            document.getElementById(
+                "observaciones"
+            ).value,
+
+        estado: "Activo",
+
+        arete_madre:
+            document.getElementById("areteMadre").value.trim(),
+
+        arete_padre:
+            document.getElementById("aretePadre").value.trim(),
+
+        etapa: (
+            document.getElementById("areteMadre").value.trim() ||
+            document.getElementById("aretePadre").value.trim()
+        ) ? "Cría" : "Ganado",
+
+        color:
+            colorAleatorio()
+
+    };
+
+    const respuesta =
+        await fetch(
+            `${API_BASE_URL}/animales`,
+            {
+                method: "POST",
+
+                headers: {
+                    "Content-Type":
+                        "application/json"
+                },
+
+                body:
+                    JSON.stringify(
+                        animal
+                    )
+
+            }
+        );
+
+    const datos =
+        await respuesta.json();
+
+    if (datos.ok) {
+
+        await cargarAnimales();
+
+        mostrarAnimales();
+
+    } else {
+
+        alert(
+            datos.mensaje
+        );
+
+    }
+
+}
+
+function crearTarjetaAnimal(animal) {
+
+    return `
+
+    <div
+        class="arete-card"
+        onclick="verAnimal('${animal.arete}')">
+
+        <div
+            class="arete-shape ${animal.color}">
+
+            <div
+                class="arete-numero">
+
+                ${animal.arete}
+
+            </div>
+
+        </div>
+
+    </div>
+
+    `;
+
+}
+
+function mostrarAnimales() {
+
+    let html = `
+
+    <div class="section-header animal-list-header">
+        <h1>Mis Animales</h1>
+        <button type="button" class="boton-accion" onclick="mostrarCrias()">
+            Terneros y crías
+        </button>
+    </div>
+
+    <br>
+
+    <input
+        id="buscadorArete"
+        placeholder="Buscar arete..."
+        onkeyup="filtrarAnimales()">
+
+    <br><br>
+
+    <div
+        id="contenedorAretes"
+        class="aretes">
+
+    `;
+
+    const ganado = animalesEnHato();
+    ganado.forEach(animal => {
+
+        html += crearTarjetaAnimal(
+            animal
+        );
+
+    });
+
+    if (ganado.length === 0) {
+        html += "<p>No hay animales incorporados al ganado todavía.</p>";
+    }
+
+    html += `</div>`;
+
+    document.getElementById(
+        "contenido"
+    ).innerHTML = html;
+
+}
+
+function mostrarCrias() {
+    const crias = animales
+        .filter(animal => etapaAnimal(animal) === "Cría")
+        .sort((a, b) => (b.fecha_nacimiento || "").localeCompare(a.fecha_nacimiento || ""));
+
+    document.getElementById("contenido").innerHTML = `
+        <div class="section-header">
+            <h1>Terneros y crías</h1>
+            <button type="button" class="boton-secundario" onclick="mostrarAnimales()">
+                Volver a Mis Animales
+            </button>
+        </div>
+        <p class="texto-ayuda">
+            Aquí aparecen las crías que todavía no se han incorporado al ganado.
+            Abre su ficha para incorporarlas o marcarlas como vendidas.
+        </p>
+        <input id="buscadorCrias"
+               placeholder="Buscar arete de la cría..."
+               oninput="filtrarCrias()">
+        <div id="contenedorCrias" class="aretes">
+            ${crias.map(crearTarjetaCria).join("") ||
+                `<p>No hay crías registradas todavía.</p>`}
+        </div>
+    `;
+}
+
+function crearTarjetaCria(animal) {
+    return `
+        <button type="button"
+                class="arete-card tarjeta-cria"
+                onclick="verDetalleCria('${animal.arete}')">
+            <span class="arete-shape ${animal.color || "blanco"}">
+                <span class="arete-numero">${animal.arete}</span>
+            </span>
+            <span class="arete-dato">${animal.sexo || "Sexo sin registrar"}</span>
+        </button>
+    `;
+}
+
+function filtrarCrias() {
+    const texto = document.getElementById("buscadorCrias").value.trim().toLowerCase();
+    const crias = animales.filter(animal =>
+        etapaAnimal(animal) === "Cría" &&
+        animal.arete.toLowerCase().includes(texto)
+    );
+    document.getElementById("contenedorCrias").innerHTML = crias.length
+        ? crias.map(crearTarjetaCria).join("")
+        : `<p>No se encontraron crías con ese arete.</p>`;
+}
+
+function verDetalleCria(arete) {
+    const cria = animales.find(animal => animal.arete === arete);
+    if (!cria) return;
+
+    document.getElementById("contenido").innerHTML = `
+        <div class="card">
+            <div class="section-header">
+                <h1>Ficha de la cría ${escaparHTML(cria.arete)}</h1>
+                <button type="button" class="boton-secundario" onclick="mostrarCrias()">
+                    Volver a Terneros y crías
+                </button>
+            </div>
+            <div class="ficha-animal">
+                <p><strong>Arete:</strong> ${escaparHTML(cria.arete)}</p>
+                <p><strong>Sexo:</strong> ${escaparHTML(cria.sexo || "Sin registrar")}</p>
+                <p><strong>Raza:</strong> ${escaparHTML(cria.raza || "Sin registrar")}</p>
+                <p><strong>Color del pelaje:</strong> ${escaparHTML(cria.color_pelaje || "Sin registrar")}</p>
+                <p><strong>Fecha de nacimiento:</strong> ${escaparHTML(cria.fecha_nacimiento || "Sin registrar")}</p>
+                <p><strong>Arete de la madre:</strong> ${escaparHTML(cria.arete_madre || "Sin registrar")}</p>
+                <p><strong>Arete del padre:</strong> ${escaparHTML(cria.arete_padre || "Sin registrar")}</p>
+                <p><strong>Etapa:</strong> ${escaparHTML(etapaAnimal(cria))}</p>
+                <p><strong>Estado:</strong> ${escaparHTML(cria.estado || "Sin registrar")}</p>
+                <p><strong>Color del arete:</strong> ${escaparHTML(cria.color || "Sin registrar")}</p>
+                <p><strong>Observaciones:</strong> ${escaparHTML(cria.observaciones || "Sin observaciones")}</p>
+            </div>
+            ${etapaAnimal(cria) === "Cría" ? `
+                <div class="acciones-cria">
+                    <button type="button" class="boton-accion"
+                            onclick="cambiarEtapaAnimal('${escaparHTML(cria.arete)}', 'Ganado')">
+                        Incorporar a Mis Animales
+                    </button>
+                    <button type="button" class="boton-eliminar"
+                            onclick="cambiarEtapaAnimal('${escaparHTML(cria.arete)}', 'Vendido')">
+                        Registrar venta
+                    </button>
+                    <button type="button" class="boton-eliminar"
+                            onclick="eliminarCria('${escaparHTML(cria.arete)}')">
+                        Eliminar cría fallecida
+                    </button>
+                </div>
+                <p class="texto-ayuda">
+                    Se quitará de la lista de crías; se conservará el historial del parto y de vacunas.
+                </p>
+            ` : ""}
+        </div>
+    `;
+}
+
+async function eliminarCria(arete) {
+    const respuesta = await fetch(
+        `${API_BASE_URL}/animales/${encodeURIComponent(arete)}/cria`,
+        { method: "DELETE" }
+    );
+    const resultado = await respuesta.json();
+    if (!resultado.ok) {
+        mostrarAvisoOperacion(resultado.mensaje, true);
+        return;
+    }
+
+    await cargarAnimales();
+    mostrarCrias();
+}
+
+async function cambiarEtapaAnimal(arete, etapa) {
+    const respuesta = await fetch(
+        `${API_BASE_URL}/animales/${encodeURIComponent(arete)}/etapa`,
+        {
+            method: "PATCH",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ etapa })
+        }
+    );
+    const resultado = await respuesta.json();
+    if (!resultado.ok) {
+        mostrarAvisoOperacion(resultado.mensaje, true);
+        return;
+    }
+
+    await cargarAnimales();
+    if (etapa === "Ganado") {
+        mostrarAnimales();
+    } else {
+        mostrarCrias();
+    }
+}
+
+function filtrarAnimales() {
+
+    const texto =
+        document.getElementById(
+            "buscadorArete"
+        )
+        .value
+        .toLowerCase();
+
+    const filtrados =
+        animalesEnHato().filter(
+            animal =>
+                animal.arete
+                .toLowerCase()
+                .includes(texto)
+        );
+
+    let html = "";
+
+    filtrados.forEach(animal => {
+
+        html += crearTarjetaAnimal(
+            animal
+        );
+
+    });
+
+    document.getElementById(
+        "contenedorAretes"
+    ).innerHTML = html;
+
+}
+
+async function verAnimal(arete) {
+
+    const animal =
+        animales.find(
+            a => a.arete === arete
+        );
+
+    if (!animal) return;
+
+    let genealogia = null;
+    try {
+        const respuesta = await fetch(
+            `${API_BASE_URL}/animales/${arete}/genealogia`
+        );
+        genealogia = await respuesta.json();
+    } catch (error) {
+        console.error(error);
+    }
+
+    const madre = genealogia && genealogia.arete_madre
+        ? genealogia.arete_madre
+        : "-";
+    const crias = genealogia && genealogia.criaturas
+        ? genealogia.criaturas.map(c => c.arete).join(", ")
+        : "-";
+
+    document.getElementById(
+        "contenido"
+    ).innerHTML = `
+
+    <div class="card">
+
+        <h1>
+            Animal ${escaparHTML(animal.arete)}
+        </h1>
+
+        <br>
+
+        <p><strong>Raza:</strong> ${escaparHTML(animal.raza || "Sin registrar")}</p>
+
+        <p><strong>Sexo:</strong> ${escaparHTML(animal.sexo || "Sin registrar")}</p>
+
+        <p><strong>Nacimiento:</strong> ${escaparHTML(animal.fecha_nacimiento || "Sin registrar")}</p>
+
+        <p><strong>Estado:</strong> ${escaparHTML(animal.estado || "Sin registrar")}</p>
+        <p><strong>Color del pelaje:</strong> ${escaparHTML(animal.color_pelaje || "Sin registrar")}</p>
+        <p><strong>Arete de la madre:</strong> ${escaparHTML(madre)}</p>
+        <p><strong>Crías registradas:</strong> ${escaparHTML(crias || "-")}</p>
+
+        <br>
+
+        <p>${escaparHTML(animal.observaciones || "")}</p>
+
+        <br><br>
+
+        <button
+            onclick="mostrarAnimales()">
+
+            Volver
+
+        </button>
+
+        <button
+            onclick="eliminarAnimal('${animal.arete}')"
+            style="background:#d32f2f;color:white;margin-left:10px;">
+
+            Eliminar Animal
+
+        </button>
+
+    </div>
+
+    `;
+
+}
+
+async function eliminarAnimal(arete) {
+    const respuesta = await fetch(
+        `${API_BASE_URL}/animales/${arete}`,
+        {
+            method: "DELETE"
+        }
+    );
+    const resultado = await respuesta.json();
+    if (!resultado.ok) {
+        mostrarAvisoOperacion(resultado.mensaje, true);
+        return;
+    }
+
+    await cargarAnimales();
+
+    mostrarAnimales();
+
+}
+
+function mostrarGestacion() {
+    const opciones = animalesEnHato()
+        .filter(animal => animal.sexo === "Hembra")
+        .map(animal => `
+        <option value="${animal.arete}">
+            ${animal.arete}
+        </option>
+    `).join("");
+
+    document.getElementById("contenido").innerHTML = `
+        <div class="card formulario">
+            <h1>Registrar Gestación</h1>
+            <br>
+
+            <label>Animal</label>
+            <select id="areteGestacion">
+                <option value="">Seleccione un animal</option>
+                ${opciones}
+            </select>
+
+            <label>Fecha de monta</label>
+            <input id="fechaMonta" type="date" onchange="calcularPartoAproximado()">
+
+            <label>Fecha probable de parto</label>
+            <input id="fechaProbableParto" type="date">
+            <button type="button" onclick="calcularPartoAproximado()">
+                Calcular fecha aproximada
+            </button>
+
+            <label>Estado</label>
+            <select id="estadoGestacion">
+                <option value="Activa">Activa</option>
+                <option value="Confirmada">Confirmada</option>
+                <option value="Finalizada">Finalizada</option>
+            </select>
+
+            <label>Observaciones</label>
+            <textarea id="observacionesGestacion"
+                      placeholder="Observaciones"></textarea>
+
+            <button type="button" onclick="guardarGestacion()">
+                Guardar Gestación
+            </button>
+        </div>
+
+        <br>
+
+        <div class="card">
+            <h2>Gestaciones registradas</h2>
+            <div class="tabla-responsive">
+                <table class="tabla">
+                    <thead>
+                        <tr>
+                            <th>Arete</th>
+                            <th>Monta</th>
+                            <th>Parto probable</th>
+                            <th>Estado</th>
+                            <th>Acciones</th>
+                        </tr>
+                    </thead>
+                    <tbody id="listaGestaciones"></tbody>
+                </table>
+            </div>
+        </div>
+    `;
+
+    cargarListaGestaciones();
+}
+
+function calcularPartoAproximado() {
+    const fechaMonta = document.getElementById("fechaMonta").value;
+    if (!fechaMonta) return;
+    const fecha = new Date(`${fechaMonta}T00:00:00`);
+    fecha.setDate(fecha.getDate() + 283);
+    document.getElementById("fechaProbableParto").value =
+        fecha.toISOString().slice(0, 10);
+}
+
+async function guardarGestacion() {
+    const datos = {
+        arete: document.getElementById("areteGestacion").value,
+        fecha_monta: document.getElementById("fechaMonta").value,
+        fecha_probable_parto: document.getElementById("fechaProbableParto").value,
+        estado: document.getElementById("estadoGestacion").value,
+        observaciones: document.getElementById("observacionesGestacion").value.trim()
+    };
+
+    const respuesta = await fetch(
+        `${API_BASE_URL}/gestaciones`,
+        {
+            method: "POST",
+            headers: {
+                "Content-Type": "application/json"
+            },
+            body: JSON.stringify(datos)
+        }
+    );
+
+    const resultado = await respuesta.json();
+
+    if (!resultado.ok) {
+        alert(resultado.mensaje);
+        return;
+    }
+
+    await cargarGestaciones();
+    mostrarGestacion();
+}
+
+async function cargarListaGestaciones() {
+    await cargarGestaciones();
+
+    const tbody = document.getElementById("listaGestaciones");
+    if (!tbody) return;
+
+    if (gestaciones.length === 0) {
+        tbody.innerHTML = `
+            <tr><td colspan="5">No hay gestaciones registradas</td></tr>
+        `;
+        return;
+    }
+
+    tbody.innerHTML = gestaciones.map(gestacion => `
+        <tr>
+            <td>${gestacion.arete}</td>
+            <td>${gestacion.fecha_monta}</td>
+            <td>${gestacion.fecha_probable_parto}</td>
+            <td>${gestacion.estado}</td>
+            <td>
+                <button type="button"
+                        class="boton-eliminar"
+                        onclick="eliminarGestacion(${gestacion.id})">
+                    Eliminar
+                </button>
+            </td>
+        </tr>
+    `).join("");
+}
+
+async function eliminarGestacion(gestacionId, desdePartos = false) {
+    const respuesta = await fetch(
+        `${API_BASE_URL}/gestaciones/${gestacionId}`,
+        { method: "DELETE" }
+    );
+
+    const resultado = await respuesta.json();
+    if (!resultado.ok) {
+        mostrarAvisoOperacion(resultado.mensaje, true);
+        return;
+    }
+
+    if (desdePartos) {
+        mostrarPartos();
+    } else {
+        mostrarGestacion();
+    }
+}
+
+function mostrarPartos() {
+    document.getElementById("contenido").innerHTML = `
+        <div class="dashboard">
+            <div class="dashboard-card">
+                <h3>Próximos 30 días</h3>
+                <span id="contadorPartos30">0</span>
+            </div>
+        </div>
+
+        <br>
+
+        <div class="card">
+            <h1>Próximos Partos</h1>
+            <div class="tabla-responsive">
+                <table class="tabla">
+                    <thead>
+                        <tr>
+                            <th>Arete</th>
+                            <th>Fecha probable</th>
+                            <th>Días restantes</th>
+                            <th>Estado</th>
+                            <th>Acciones</th>
+                        </tr>
+                    </thead>
+                    <tbody id="listaProximosPartos"></tbody>
+                </table>
+            </div>
+        </div>
+
+        <br>
+
+        <div class="card formulario">
+            <h2>Registrar Parto</h2>
+            <br>
+
+            <label>Gestación</label>
+            <select id="gestacionParto">
+                <option value="">Sin gestación registrada</option>
+            </select>
+
+            <label>Animal</label>
+            <select id="areteParto">
+                <option value="">Seleccione un animal</option>
+            </select>
+
+            <label>Fecha del parto (probable)</label>
+            <input id="fechaParto" type="date">
+            <p class="texto-ayuda">
+                Se completa con la fecha probable de la gestación seleccionada.
+                Puedes cambiarla si el parto ocurrió o se espera en otra fecha.
+            </p>
+
+            <label>Sexo de la cría</label>
+            <select id="sexoCria">
+                <option value="">No especificado</option>
+                <option value="Hembra">Hembra</option>
+                <option value="Macho">Macho</option>
+            </select>
+
+            <label>Arete de la cría</label>
+            <input id="areteCria" placeholder="Número de arete">
+
+            <label>Raza de la cría (opcional)</label>
+            <input id="razaCria" placeholder="Raza">
+
+            <label>Color del pelaje de la cría (opcional)</label>
+            <input id="colorPelajeCria" placeholder="Ej. café, negro con blanco">
+
+            <label>Arete del padre (opcional)</label>
+            <input id="aretePadreCria" placeholder="Número de arete del padre">
+
+            <label>Observaciones</label>
+            <textarea id="observacionesParto"></textarea>
+
+            <button type="button" onclick="guardarParto()">
+                Guardar Parto
+            </button>
+        </div>
+
+        <br>
+
+        <div class="card">
+            <h2>Partos registrados</h2>
+            <div class="tabla-responsive">
+                <table class="tabla">
+                    <thead>
+                        <tr>
+                            <th>Arete madre</th>
+                            <th>Fecha</th>
+                            <th>Cría</th>
+                            <th>Sexo</th>
+                            <th>Acciones</th>
+                        </tr>
+                    </thead>
+                    <tbody id="listaPartosRegistrados"></tbody>
+                </table>
+            </div>
+        </div>
+    `;
+
+    cargarVistaPartos();
+}
+
+async function cargarVistaPartos() {
+    await Promise.all([cargarGestaciones(), cargarPartos()]);
+
+    const gestacionSelect = document.getElementById("gestacionParto");
+    gestacionSelect.innerHTML = `
+        <option value="">Sin gestación registrada</option>
+        ${gestaciones
+            .filter(g => g.estado !== "Finalizada" &&
+                animalesEnHato().some(a => a.arete === g.arete && a.sexo === "Hembra"))
+            .map(g => `
+                <option value="${g.id}" data-arete="${g.arete}">
+                    ${g.arete} - ${g.fecha_probable_parto}
+                </option>
+            `)
+            .join("")}
+    `;
+
+    const animalSelect = document.getElementById("areteParto");
+    animalSelect.innerHTML = `
+        <option value="">Seleccione un animal</option>
+        ${animalesEnHato()
+            .filter(a => a.sexo === "Hembra")
+            .map(a => `<option value="${a.arete}">${a.arete}</option>`)
+            .join("")}
+    `;
+
+    gestacionSelect.addEventListener("change", event => {
+        const opcion = event.target.selectedOptions[0];
+        animalSelect.value = opcion.dataset.arete || "";
+        document.getElementById("fechaParto").value =
+            opcion.value ? gestaciones.find(
+                g => String(g.id) === opcion.value
+            ).fecha_probable_parto : "";
+    });
+
+    const tbodyProximos = document.getElementById("listaProximosPartos");
+    const contador = document.getElementById("contadorPartos30");
+    const proximos30 = proximosPartos.filter(p => p.dias_restantes <= 30);
+    contador.textContent = proximos30.length;
+
+    tbodyProximos.innerHTML = proximosPartos.length
+        ? proximosPartos.map(p => `
+            <tr>
+                <td>${p.arete}</td>
+                <td>${p.fecha_probable_parto}</td>
+                <td>${p.dias_restantes} días</td>
+                <td>${p.estado}</td>
+                <td>
+                    <button type="button"
+                            class="boton-accion"
+                            onclick="seleccionarParto('${p.arete}', ${p.id})">
+                        Preparar registro
+                    </button>
+                    <button type="button"
+                            class="boton-eliminar"
+                            onclick="eliminarGestacion(${p.id}, true)">
+                        Eliminar
+                    </button>
+                </td>
+            </tr>
+        `).join("")
+        : `<tr><td colspan="5">No hay partos próximos</td></tr>`;
+
+    const tbodyPartos = document.getElementById("listaPartosRegistrados");
+    tbodyPartos.innerHTML = partos.length
+        ? partos.map(p => `
+            <tr>
+                <td>${p.arete}</td>
+                <td>${p.fecha_parto}</td>
+                <td>${p.arete_cria || "-"}</td>
+                <td>${p.sexo_cria || "-"}</td>
+                <td>
+                    <button type="button"
+                            class="boton-eliminar"
+                            onclick="eliminarParto(${p.id})">
+                        Eliminar
+                    </button>
+                </td>
+            </tr>
+        `).join("")
+        : `<tr><td colspan="5">No hay partos registrados</td></tr>`;
+}
+
+function seleccionarParto(arete, gestacionId) {
+    document.getElementById("areteParto").value = arete;
+    document.getElementById("gestacionParto").value = String(gestacionId);
+    document.getElementById("gestacionParto").dispatchEvent(new Event("change"));
+    document.getElementById("areteParto").scrollIntoView({
+        behavior: "smooth",
+        block: "center"
+    });
+}
+
+async function eliminarParto(partoId) {
+    const respuesta = await fetch(
+        `${API_BASE_URL}/partos/${partoId}`,
+        { method: "DELETE" }
+    );
+    const resultado = await respuesta.json();
+    if (!resultado.ok) {
+        mostrarAvisoOperacion(resultado.mensaje, true);
+        return;
+    }
+    mostrarPartos();
+}
+
+async function guardarParto() {
+    const datos = {
+        gestacion_id: document.getElementById("gestacionParto").value
+            ? Number(document.getElementById("gestacionParto").value)
+            : null,
+        arete: document.getElementById("areteParto").value,
+        fecha_parto: document.getElementById("fechaParto").value,
+        sexo_cria: document.getElementById("sexoCria").value,
+        arete_cria: document.getElementById("areteCria").value.trim(),
+        raza_cria: document.getElementById("razaCria").value.trim(),
+        color_pelaje_cria: document.getElementById("colorPelajeCria").value.trim(),
+        arete_padre_cria: document.getElementById("aretePadreCria").value.trim(),
+        observaciones: document.getElementById("observacionesParto").value.trim()
+    };
+
+    const respuesta = await fetch(
+        `${API_BASE_URL}/partos`,
+        {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(datos)
+        }
+    );
+
+    const resultado = await respuesta.json();
+    alert(resultado.mensaje);
+
+    if (resultado.ok) {
+        await cargarAnimales();
+        mostrarPartos();
+    }
+}
+
+function mostrarCelos() {
+    const opciones = animales
+        .filter(a => etapaAnimal(a) === "Ganado" && a.sexo === "Hembra")
+        .map(a => `<option value="${a.arete}">${a.arete}</option>`)
+        .join("");
+
+    document.getElementById("contenido").innerHTML = `
+        <div class="card formulario">
+            <h1>Registrar Celo</h1>
+            <br>
+            <label>Animal</label>
+            <select id="areteCelo">
+                <option value="">Seleccione una vaca</option>
+                ${opciones}
+            </select>
+            <label>Fecha de celo observado</label>
+            <input id="fechaCelo" type="date">
+            <label>Observaciones</label>
+            <textarea id="observacionesCelo" placeholder="Síntomas observados"></textarea>
+            <button type="button" onclick="guardarCelo()">Guardar Celo</button>
+        </div>
+        <br>
+        <div class="card">
+            <h2>Pronóstico aproximado del próximo celo</h2>
+            <p class="texto-ayuda">
+                La ventana probable indica el rango de días (18 a 24 días
+                después del último celo) en que podría repetirse. El promedio
+                del ciclo es de unos 21 días; es una estimación, no una garantía.
+            </p>
+            <div class="tabla-responsive">
+                <table class="tabla">
+                    <thead>
+                        <tr>
+                            <th>Arete</th>
+                            <th>Último celo</th>
+                            <th>Rango probable del próximo celo</th>
+                            <th>Celo esperado</th>
+                            <th>Acciones</th>
+                        </tr>
+                    </thead>
+                    <tbody id="listaCelos"></tbody>
+                </table>
+            </div>
+        </div>
+    `;
+    cargarListaCelos();
+}
+
+async function guardarCelo() {
+    const datos = {
+        arete: document.getElementById("areteCelo").value,
+        fecha_celo: document.getElementById("fechaCelo").value,
+        observaciones: document.getElementById("observacionesCelo").value.trim()
+    };
+    const respuesta = await fetch(`${API_BASE_URL}/celos`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(datos)
+    });
+    const resultado = await respuesta.json();
+    alert(resultado.mensaje);
+    if (resultado.ok) mostrarCelos();
+}
+
+async function cargarListaCelos() {
+    await cargarCelos();
+    const tbody = document.getElementById("listaCelos");
+    if (!tbody) return;
+    tbody.innerHTML = celos.length
+        ? celos.map(c => `
+            <tr>
+                <td>${c.arete}</td>
+                <td>${c.fecha_celo}</td>
+                <td>${c.ventana_inicio} al ${c.ventana_fin}</td>
+                <td>${c.proximo_celo}</td>
+                <td>
+                    <button type="button"
+                            class="boton-eliminar"
+                            onclick="eliminarCelo(${c.id})">
+                        Eliminar
+                    </button>
+                </td>
+            </tr>
+        `).join("")
+        : `<tr><td colspan="5">No hay celos registrados</td></tr>`;
+}
+
+async function eliminarCelo(celoId) {
+    const respuesta = await fetch(
+        `${API_BASE_URL}/celos/${celoId}`,
+        { method: "DELETE" }
+    );
+    const resultado = await respuesta.json();
+    if (!resultado.ok) {
+        mostrarAvisoOperacion(resultado.mensaje, true);
+        return;
+    }
+    mostrarCelos();
+}
+
+function mostrarVacunas() {
+    document.getElementById("contenido").innerHTML = `
+        <div class="card formulario">
+            <h1>Registrar Vacuna</h1>
+            <br>
+            <label>Animal</label>
+            <select id="areteVacuna">
+                ${animalesEnFinca()
+                    .map(a => `<option value="${a.arete}">${a.arete}</option>`)
+                    .join("")}
+            </select>
+            <label>Vacuna</label>
+            <input id="nombreVacuna" placeholder="Nombre de la vacuna">
+            <label>Fecha de aplicación</label>
+            <input id="fechaVacuna" type="date">
+            <label>Próxima dosis</label>
+            <input id="proximaVacuna" type="date">
+            <label>Dosis</label>
+            <input id="dosisVacuna" placeholder="Ej. 2 ml">
+            <label>Observaciones</label>
+            <textarea id="observacionesVacuna"></textarea>
+            <button type="button" onclick="guardarVacuna()">Guardar Vacuna</button>
+        </div>
+        <br>
+        <div class="card">
+            <h2>Vacunas registradas</h2>
+            <div class="tabla-responsive">
+                <table class="tabla">
+                    <thead>
+                        <tr>
+                            <th>Arete</th>
+                            <th>Vacuna</th>
+                            <th>Aplicación</th>
+                            <th>Próxima dosis</th>
+                            <th>Acciones</th>
+                        </tr>
+                    </thead>
+                    <tbody id="listaVacunas"></tbody>
+                </table>
+            </div>
+        </div>
+    `;
+    cargarListaVacunas();
+}
+
+async function guardarVacuna() {
+    const datos = {
+        arete: document.getElementById("areteVacuna").value,
+        vacuna: document.getElementById("nombreVacuna").value.trim(),
+        fecha_aplicacion: document.getElementById("fechaVacuna").value,
+        proxima_dosis: document.getElementById("proximaVacuna").value,
+        dosis: document.getElementById("dosisVacuna").value.trim(),
+        observaciones: document.getElementById("observacionesVacuna").value.trim()
+    };
+
+    const respuesta = await fetch(`${API_BASE_URL}/vacunas`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(datos)
+    });
+
+    const resultado = await respuesta.json();
+    alert(resultado.mensaje);
+    if (resultado.ok) mostrarVacunas();
+}
+
+async function cargarListaVacunas() {
+    await cargarVacunas();
+    const tbody = document.getElementById("listaVacunas");
+    if (!tbody) return;
+    tbody.innerHTML = vacunas.length
+        ? vacunas.map(v => `
+            <tr>
+                <td>${v.arete}</td>
+                <td>${v.vacuna}</td>
+                <td>${v.fecha_aplicacion}</td>
+                <td>${v.proxima_dosis || "-"}</td>
+                <td>
+                    <button type="button"
+                            class="boton-eliminar"
+                            onclick="eliminarVacuna(${v.id})">
+                        Eliminar
+                    </button>
+                </td>
+            </tr>
+        `).join("")
+        : `<tr><td colspan="5">No hay vacunas registradas</td></tr>`;
+}
+
+async function eliminarVacuna(vacunaId) {
+    const respuesta = await fetch(
+        `${API_BASE_URL}/vacunas/${vacunaId}`,
+        { method: "DELETE" }
+    );
+    const resultado = await respuesta.json();
+    if (!resultado.ok) {
+        mostrarAvisoOperacion(resultado.mensaje, true);
+        return;
+    }
+    mostrarVacunas();
+}
+
+async function iniciar() {
+
+    await cargarAnimales();
+
+    await cargarGestaciones();
+
+    await cargarPartos();
+
+    await cargarVacunas();
+
+    await cargarCelos();
+
+    await cargarAlertas();
+
+    mostrarInicio();
+
+}
+
+iniciar();
