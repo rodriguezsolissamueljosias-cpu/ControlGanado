@@ -63,8 +63,8 @@ crear_base_datos()
 @app.route("/")
 def inicio():
     if os.environ.get("VERCEL"):
-        directorio_publico = Path(__file__).resolve().parent.parent / "public"
-        return send_from_directory(directorio_publico, "index.html")
+        directorio_frontend = Path(__file__).resolve().parent.parent / "frontend"
+        return send_from_directory(directorio_frontend, "index.html")
     return {
         "sistema": "Control Ganado",
         "estado": "funcionando"
