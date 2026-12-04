@@ -1,0 +1,20 @@
+Control Ganado - versión portátil para Windows
+
+1. Copie toda la carpeta ControlGanado a la llave maya.
+2. Conecte la llave a una computadora Windows y abra ControlGanado.exe.
+3. La aplicación abrirá una ventana propia, sin mostrar la terminal.
+4. Cierre la ventana antes de retirar la llave y espere a que la aplicación
+   termine. No desconecte la llave mientras esté guardando datos.
+5. La base de datos está en la carpeta database. Haga copias de seguridad
+   periódicas con la aplicación cerrada.
+
+Esta versión no requiere instalar Python y trabaja en esta computadora,
+sin internet. Para mover los datos, cierre la aplicación y copie junto con
+el programa el archivo database\control_ganado.db.
+
+La aplicación requiere Microsoft Edge WebView2 Runtime; normalmente ya está
+instalado en Windows 10 y Windows 11.
+
+Las alertas de palpación aparecen al cumplir 3 meses desde el último registro.
+Las vacas sin historial aparecen como "Sin palpación registrada". Es un
+recordatorio de seguimiento, no una recomendación veterinaria.

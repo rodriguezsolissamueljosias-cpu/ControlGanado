@@ -2,15 +2,23 @@ let animales = [];
 
 let gestaciones = [];
 
+let errorGestaciones = "";
+
 let proximosPartos = [];
 
 let partos = [];
+
+let errorPartos = "";
 
 let vacunas = [];
 
 let celos = [];
 
+let palpaciones = [];
+
 let alertas = [];
+
+let errorAlertas = "";
 
 function etapaAnimal(animal) {
     return animal.etapa || "Ganado";
@@ -101,8 +109,18 @@ async function cargarAnimales() {
 async function cargarGestaciones() {
     try {
         const respuesta = await fetch(`${API_BASE_URL}/gestaciones`);
-        gestaciones = await respuesta.json();
+        if (!respuesta.ok) {
+            throw new Error(`Error HTTP ${respuesta.status}`);
+        }
+        const datos = await respuesta.json();
+        if (!Array.isArray(datos)) {
+            throw new Error("La respuesta de gestaciones no es válida");
+        }
+        gestaciones = datos;
+        errorGestaciones = "";
     } catch (error) {
+        gestaciones = [];
+        errorGestaciones = "No se pudieron cargar las gestaciones.";
         console.error(error);
     }
 }
@@ -113,9 +131,25 @@ async function cargarPartos() {
             fetch(`${API_BASE_URL}/partos/proximos`),
             fetch(`${API_BASE_URL}/partos`)
         ]);
-        proximosPartos = await proximosRespuesta.json();
-        partos = await partosRespuesta.json();
+        if (!proximosRespuesta.ok || !partosRespuesta.ok) {
+            throw new Error(
+                `Error HTTP ${proximosRespuesta.status}/${partosRespuesta.status}`
+            );
+        }
+        const [proximos, registrados] = await Promise.all([
+            proximosRespuesta.json(),
+            partosRespuesta.json()
+        ]);
+        if (!Array.isArray(proximos) || !Array.isArray(registrados)) {
+            throw new Error("La respuesta de partos no es válida");
+        }
+        proximosPartos = proximos;
+        partos = registrados;
+        errorPartos = "";
     } catch (error) {
+        proximosPartos = [];
+        partos = [];
+        errorPartos = "No se pudieron cargar los partos. Comprueba la conexión.";
         console.error(error);
     }
 }
@@ -141,9 +175,20 @@ async function cargarCelos() {
 async function cargarAlertas() {
     try {
         const respuesta = await fetch(`${API_BASE_URL}/alertas`);
-        alertas = await respuesta.json();
+        if (!respuesta.ok) {
+            throw new Error(`Error HTTP ${respuesta.status}`);
+        }
+        const datos = await respuesta.json();
+        if (!Array.isArray(datos)) {
+            throw new Error("La respuesta de alertas no es válida");
+        }
+        alertas = datos;
+        errorAlertas = "";
     } catch (error) {
-        console.error(error);
+        alertas = [];
+        console.error("No se pudieron cargar las alertas:", error);
+        errorAlertas =
+            "No se pudieron cargar las alertas. Compruebe que la aplicación esté iniciada y vuelva a intentarlo.";
     }
 }
 
@@ -177,8 +222,8 @@ function mostrarInicio() {
             </div>
 
             <div class="dashboard-card">
-                <h3>Próximos 30 días</h3>
-                <span>${alertas.filter(a => a.dias <= 30).length}</span>
+                <h3>Alertas activas</h3>
+                <span id="contadorAlertasInicio">${alertas.length}</span>
             </div>
 
         </div>
@@ -186,7 +231,7 @@ function mostrarInicio() {
         <br>
 
         <div class="card">
-            <h2>Alertas reproductivas</h2>
+            <h2>Alertas reproductivas y palpaciones</h2>
             <div id="listaAlertasInicio"></div>
         </div>
 
@@ -199,20 +244,34 @@ function mostrarInicio() {
 
 async function cargarAlertasInicio() {
     await cargarAlertas();
+    const contador = document.getElementById("contadorAlertasInicio");
+    if (contador) contador.textContent = alertas.length;
     const contenedor = document.getElementById("listaAlertasInicio");
     if (!contenedor) return;
+    if (errorAlertas) {
+        contenedor.innerHTML = `
+            <p class="aviso-operacion aviso-error" role="alert">
+                ${escaparHTML(errorAlertas)}
+            </p>`;
+        return;
+    }
     contenedor.innerHTML = alertas.length
         ? `<div class="tabla-responsive"><table class="tabla">
-            <thead><tr><th>Tipo</th><th>Arete</th><th>Fecha aproximada</th><th>Días</th></tr></thead>
+            <thead><tr><th>Tipo</th><th>Arete</th><th>Fecha / referencia</th><th>Aviso</th><th>Días</th></tr></thead>
             <tbody>${alertas.map(a => `
                 <tr>
-                    <td>${a.tipo === "celo" ? "Celo" : "Parto"}</td>
-                    <td>${a.arete}</td>
-                    <td>${a.fecha}</td>
-                    <td>${a.dias} días</td>
+                    <td>${a.tipo === "celo" ? "Celo" : a.tipo === "parto" ? "Parto" : "Palpación"}</td>
+                    <td>${escaparHTML(a.arete)}</td>
+                    <td>${escaparHTML(a.fecha || "Sin registro")}</td>
+                    <td>${escaparHTML(a.mensaje || "")}</td>
+                    <td>${a.tipo === "palpacion"
+                        ? (a.dias_transcurridos == null
+                            ? "-"
+                            : `${a.dias_transcurridos} días`)
+                        : `${a.dias} días`}</td>
                 </tr>`).join("")}</tbody>
         </table></div>`
-        : `<p>No hay alertas reproductivas próximas.</p>`;
+        : `<p>No hay alertas reproductivas ni de palpación.</p>`;
 }
 
 function mostrarCrear() {
@@ -795,7 +854,8 @@ function mostrarGestacion() {
                     <thead>
                         <tr>
                             <th>Arete</th>
-                            <th>Monta</th>
+                            <th>Monta estimada</th>
+                            <th>Tiempo de gestación</th>
                             <th>Parto probable</th>
                             <th>Estado</th>
                             <th>Acciones</th>
@@ -858,7 +918,9 @@ async function cargarListaGestaciones() {
 
     if (gestaciones.length === 0) {
         tbody.innerHTML = `
-            <tr><td colspan="5">No hay gestaciones registradas</td></tr>
+            <tr><td colspan="6">${errorGestaciones
+                ? escaparHTML(errorGestaciones)
+                : "No hay gestaciones registradas"}</td></tr>
         `;
         return;
     }
@@ -867,6 +929,13 @@ async function cargarListaGestaciones() {
         <tr>
             <td>${gestacion.arete}</td>
             <td>${gestacion.fecha_monta}</td>
+            <td>${gestacion.meses_gestacion == null
+                ? "Sin dato"
+                : gestacion.meses_gestacion === 0
+                    ? "Menos de 1 mes"
+                    : `${gestacion.meses_gestacion} ${
+                        gestacion.meses_gestacion === 1 ? "mes" : "meses"
+                    }`}</td>
             <td>${gestacion.fecha_probable_parto}</td>
             <td>${gestacion.estado}</td>
             <td>
@@ -1007,7 +1076,9 @@ async function cargarVistaPartos() {
 
     const gestacionSelect = document.getElementById("gestacionParto");
     gestacionSelect.innerHTML = `
-        <option value="">Sin gestación registrada</option>
+        <option value="">${errorGestaciones
+            ? escaparHTML(errorGestaciones)
+            : "Sin gestación registrada"}</option>
         ${gestaciones
             .filter(g => g.estado !== "Finalizada" &&
                 animalesEnHato().some(a => a.arete === g.arete && a.sexo === "Hembra"))
@@ -1039,16 +1110,24 @@ async function cargarVistaPartos() {
 
     const tbodyProximos = document.getElementById("listaProximosPartos");
     const contador = document.getElementById("contadorPartos30");
-    const proximos30 = proximosPartos.filter(p => p.dias_restantes <= 30);
+    const proximos30 = proximosPartos.filter(
+        p => p.dias_restantes >= 0 && p.dias_restantes <= 30
+    );
     contador.textContent = proximos30.length;
 
-    tbodyProximos.innerHTML = proximosPartos.length
+    tbodyProximos.innerHTML = errorPartos
+        ? `<tr><td colspan="5">${escaparHTML(errorPartos)}</td></tr>`
+        : proximosPartos.length
         ? proximosPartos.map(p => `
             <tr>
                 <td>${p.arete}</td>
                 <td>${p.fecha_probable_parto}</td>
-                <td>${p.dias_restantes} días</td>
-                <td>${p.estado}</td>
+                <td>${p.dias_restantes < 0
+                    ? `Atrasado hace ${Math.abs(p.dias_restantes)} días`
+                    : p.dias_restantes === 0
+                        ? "Hoy"
+                        : `${p.dias_restantes} días`}</td>
+                <td>${p.estado}${p.dias_restantes < 0 ? " - Atrasado" : ""}</td>
                 <td>
                     <button type="button"
                             class="boton-accion"
@@ -1063,10 +1142,12 @@ async function cargarVistaPartos() {
                 </td>
             </tr>
         `).join("")
-        : `<tr><td colspan="5">No hay partos próximos</td></tr>`;
+        : `<tr><td colspan="5">No hay gestaciones pendientes de parto</td></tr>`;
 
     const tbodyPartos = document.getElementById("listaPartosRegistrados");
-    tbodyPartos.innerHTML = partos.length
+    tbodyPartos.innerHTML = errorPartos
+        ? `<tr><td colspan="5">${escaparHTML(errorPartos)}</td></tr>`
+        : partos.length
         ? partos.map(p => `
             <tr>
                 <td>${p.arete}</td>
@@ -1239,6 +1320,165 @@ async function eliminarCelo(celoId) {
         return;
     }
     mostrarCelos();
+}
+
+function mostrarPalpaciones() {
+    const hoy = new Date();
+    const fechaHoy = [
+        hoy.getFullYear(),
+        String(hoy.getMonth() + 1).padStart(2, "0"),
+        String(hoy.getDate()).padStart(2, "0")
+    ].join("-");
+    const opciones = animalesEnHato()
+        .filter(animal => animal.sexo === "Hembra")
+        .map(animal => `
+            <option value="${escaparHTML(animal.arete)}">
+                ${escaparHTML(animal.arete)}
+            </option>
+        `).join("");
+
+    document.getElementById("contenido").innerHTML = `
+        <div class="card formulario">
+            <h1>Registrar Palpación</h1>
+            <p class="texto-ayuda">
+                El aviso de seguimiento aparece a los 3 meses sin registro.
+                Confirme con su veterinario cuándo corresponde realizar el examen.
+            </p>
+            <label>Vaca</label>
+            <select id="aretePalpacion">
+                <option value="">Seleccione una vaca</option>
+                ${opciones}
+            </select>
+            <label>Fecha de palpación</label>
+            <input id="fechaPalpacion" type="date" max="${fechaHoy}">
+            <label>Resultado informado</label>
+            <select id="resultadoPalpacion"
+                    onchange="actualizarCamposPalpacion()">
+                <option value="">Seleccione un resultado</option>
+                <option value="Preñada">Preñada</option>
+                <option value="Vacía">Vacía</option>
+                <option value="No concluyente">No concluyente</option>
+            </select>
+            <div id="edadGestacionPalpacion" hidden>
+                <label for="mesesGestacionPalpacion">
+                    Meses de gestación aproximados
+                </label>
+                <input id="mesesGestacionPalpacion"
+                       type="number"
+                       min="1"
+                       max="9"
+                       step="1"
+                       disabled>
+            </div>
+            <label>Observaciones</label>
+            <textarea id="observacionesPalpacion"
+                      placeholder="Notas de la revisión"></textarea>
+            <button type="button" onclick="guardarPalpacion()">
+                Guardar Palpación
+            </button>
+        </div>
+        <br>
+        <div class="card">
+            <h2>Historial de palpaciones</h2>
+            <div class="tabla-responsive">
+                <table class="tabla">
+                    <thead>
+                        <tr>
+                            <th>Arete</th>
+                            <th>Fecha</th>
+                            <th>Resultado</th>
+                            <th>Observaciones</th>
+                        </tr>
+                    </thead>
+                    <tbody id="listaPalpaciones"></tbody>
+                </table>
+            </div>
+        </div>
+    `;
+    cargarListaPalpaciones();
+}
+
+function actualizarCamposPalpacion() {
+    const mostrarEdad =
+        document.getElementById("resultadoPalpacion").value === "Preñada";
+    const contenedor = document.getElementById("edadGestacionPalpacion");
+    const campoMeses = document.getElementById("mesesGestacionPalpacion");
+    contenedor.hidden = !mostrarEdad;
+    campoMeses.disabled = !mostrarEdad;
+    campoMeses.required = mostrarEdad;
+    if (!mostrarEdad) campoMeses.value = "";
+}
+
+async function guardarPalpacion() {
+    try {
+        const datos = {
+            arete: document.getElementById("aretePalpacion").value,
+            fecha: document.getElementById("fechaPalpacion").value,
+            resultado: document.getElementById("resultadoPalpacion").value,
+            observaciones: document.getElementById("observacionesPalpacion").value.trim()
+        };
+        if (datos.resultado === "Preñada") {
+            datos.meses_gestacion = Number(
+                document.getElementById("mesesGestacionPalpacion").value
+            );
+        }
+        const respuesta = await fetch(`${API_BASE_URL}/palpaciones`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(datos)
+        });
+        const resultado = await respuesta.json();
+        if (!respuesta.ok || !resultado.ok) {
+            mostrarAvisoOperacion(resultado.mensaje, true);
+            return;
+        }
+        await cargarPalpaciones();
+        await cargarAlertas();
+        mostrarPalpaciones();
+        mostrarAvisoOperacion(resultado.mensaje, false);
+    } catch (error) {
+        console.error("No se pudo guardar la palpación:", error);
+        mostrarAvisoOperacion(
+            "No se pudo guardar la palpación. Compruebe la conexión e inténtelo de nuevo.",
+            true
+        );
+    }
+}
+
+async function cargarPalpaciones() {
+    const respuesta = await fetch(`${API_BASE_URL}/palpaciones`);
+    if (!respuesta.ok) {
+        throw new Error(`Error HTTP ${respuesta.status}`);
+    }
+    const datos = await respuesta.json();
+    if (!Array.isArray(datos)) {
+        throw new Error("La respuesta de palpaciones no es válida");
+    }
+    palpaciones = datos;
+}
+
+async function cargarListaPalpaciones() {
+    try {
+        await cargarPalpaciones();
+        const tbody = document.getElementById("listaPalpaciones");
+        if (!tbody) return;
+        tbody.innerHTML = palpaciones.length
+            ? palpaciones.map(palpacion => `
+                <tr>
+                    <td>${escaparHTML(palpacion.arete)}</td>
+                    <td>${escaparHTML(palpacion.fecha)}</td>
+                    <td>${escaparHTML(palpacion.resultado)}</td>
+                    <td>${escaparHTML(palpacion.observaciones || "")}</td>
+                </tr>
+            `).join("")
+            : `<tr><td colspan="4">No hay palpaciones registradas</td></tr>`;
+    } catch (error) {
+        console.error("No se pudo cargar el historial de palpaciones:", error);
+        mostrarAvisoOperacion(
+            "No se pudo cargar el historial de palpaciones.",
+            true
+        );
+    }
 }
 
 function mostrarVacunas() {

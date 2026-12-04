@@ -1,16 +1,24 @@
 import sqlite3
 import os
+import sys
 from pathlib import Path
 
 DB_PATH = os.environ.get("CONTROL_GANADO_DATABASE_PATH")
 if DB_PATH is None:
-    DB_PATH = str(
-        Path("/tmp/control_ganado.db")
-        if os.environ.get("VERCEL")
-        else Path(__file__).resolve().parent.parent
-        / "database"
-        / "control_ganado.db"
-    )
+    if os.environ.get("VERCEL"):
+        DB_PATH = "/tmp/control_ganado.db"
+    elif getattr(sys, "frozen", False):
+        DB_PATH = str(
+            Path(sys.executable).resolve().parent
+            / "database"
+            / "control_ganado.db"
+        )
+    else:
+        DB_PATH = str(
+            Path(__file__).resolve().parent.parent
+            / "database"
+            / "control_ganado.db"
+        )
 
 
 def crear_base_datos():
@@ -118,6 +126,24 @@ def crear_base_datos():
         arete TEXT NOT NULL,
 
         fecha_celo TEXT NOT NULL,
+
+        observaciones TEXT,
+
+        FOREIGN KEY (arete) REFERENCES animales (arete)
+
+    )
+    """)
+
+    cursor.execute("""
+    CREATE TABLE IF NOT EXISTS palpaciones (
+
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+
+        arete TEXT NOT NULL,
+
+        fecha TEXT NOT NULL,
+
+        resultado TEXT NOT NULL,
 
         observaciones TEXT,
 

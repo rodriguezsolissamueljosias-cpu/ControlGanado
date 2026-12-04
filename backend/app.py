@@ -1,8 +1,10 @@
 from flask import Flask, request, jsonify, send_from_directory
 from flask_cors import CORS
 
+import calendar
 import sqlite3
 import os
+import sys
 from pathlib import Path
 from datetime import date, timedelta
 
@@ -12,6 +14,31 @@ except ImportError:
     from database import DB_PATH, crear_base_datos
 
 app = Flask(__name__)
+INTERVALO_PALPACION_MESES = 3
+FRONTEND_DIR = (
+    Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent.parent))
+    / "frontend"
+)
+
+
+def _sumar_meses(fecha, meses):
+    indice_mes = fecha.year * 12 + fecha.month - 1 + meses
+    anio, indice_mes = divmod(indice_mes, 12)
+    mes = indice_mes + 1
+    dia = min(fecha.day, calendar.monthrange(anio, mes)[1])
+    return date(anio, mes, dia)
+
+
+def _meses_completos(fecha_inicio, fecha_fin):
+    meses = (
+        (fecha_fin.year - fecha_inicio.year) * 12
+        + fecha_fin.month
+        - fecha_inicio.month
+    )
+    if fecha_fin.day < fecha_inicio.day:
+        meses -= 1
+    return meses
+
 
 ALLOWED_FRONTEND_ORIGINS = tuple(
     origin.strip().rstrip("/")
@@ -62,13 +89,30 @@ crear_base_datos()
 
 @app.route("/")
 def inicio():
-    if os.environ.get("VERCEL"):
-        directorio_frontend = Path(__file__).resolve().parent.parent / "frontend"
-        return send_from_directory(directorio_frontend, "index.html")
+    if (
+        os.environ.get("VERCEL")
+        or os.environ.get("CONTROL_GANADO_DESKTOP")
+        or getattr(sys, "frozen", False)
+    ):
+        return send_from_directory(FRONTEND_DIR, "index.html")
     return {
         "sistema": "Control Ganado",
         "estado": "funcionando"
     }
+
+
+@app.route("/<path:archivo>")
+def servir_interfaz(archivo):
+    if (
+        os.environ.get("VERCEL")
+        or os.environ.get("CONTROL_GANADO_DESKTOP")
+        or getattr(sys, "frozen", False)
+    ):
+        return send_from_directory(FRONTEND_DIR, archivo)
+    return jsonify({
+        "ok": False,
+        "mensaje": "Recurso no encontrado"
+    }), 404
 
 
 # =========================
@@ -351,6 +395,18 @@ def listar_gestaciones():
     gestaciones = [dict(fila) for fila in cursor.fetchall()]
     conexion.close()
 
+    hoy = date.today()
+    for gestacion in gestaciones:
+        gestacion["meses_gestacion"] = None
+        if gestacion["estado"] == "Finalizada":
+            continue
+        try:
+            fecha_monta = date.fromisoformat(gestacion["fecha_monta"])
+        except (TypeError, ValueError):
+            continue
+        if fecha_monta <= hoy:
+            gestacion["meses_gestacion"] = _meses_completos(fecha_monta, hoy)
+
     return jsonify(gestaciones)
 
 
@@ -499,11 +555,14 @@ def listar_proximos_partos():
             g.fecha_probable_parto,
             g.estado,
             g.observaciones,
-            CAST(julianday(g.fecha_probable_parto) - julianday('now') AS INTEGER)
+            CAST(
+                julianday(g.fecha_probable_parto)
+                - julianday(date('now', 'localtime'))
+                AS INTEGER
+            )
                 AS dias_restantes
         FROM gestaciones g
         WHERE g.estado != 'Finalizada'
-          AND g.fecha_probable_parto >= date('now')
         ORDER BY g.fecha_probable_parto ASC
     """)
 
@@ -544,6 +603,13 @@ def registrar_parto():
             return jsonify({
                 "ok": False,
                 "mensaje": "Complete el animal y la fecha del parto"
+            }), 400
+        try:
+            fecha_parto = date.fromisoformat(fecha_parto).isoformat()
+        except (TypeError, ValueError):
+            return jsonify({
+                "ok": False,
+                "mensaje": "La fecha del parto no es válida"
             }), 400
 
         conexion = sqlite3.connect(DB_PATH)
@@ -792,6 +858,163 @@ def eliminar_celo(celo_id):
     })
 
 
+@app.route("/palpaciones", methods=["GET"])
+def listar_palpaciones():
+    conexion = sqlite3.connect(DB_PATH)
+    conexion.row_factory = sqlite3.Row
+    filas = conexion.execute("""
+        SELECT p.*, a.sexo, a.etapa
+        FROM palpaciones p
+        JOIN animales a ON a.arete = p.arete
+        ORDER BY p.fecha DESC, p.id DESC
+    """).fetchall()
+    conexion.close()
+    return jsonify([dict(fila) for fila in filas])
+
+
+@app.route("/palpaciones", methods=["POST"])
+def registrar_palpacion():
+    datos = request.get_json(silent=True) or {}
+    arete = datos.get("arete")
+    fecha_texto = datos.get("fecha")
+    resultado = datos.get("resultado")
+    observaciones = datos.get("observaciones", "")
+    resultados_validos = {"Preñada", "Vacía", "No concluyente"}
+
+    if (
+        not isinstance(arete, str)
+        or not arete.strip()
+        or not isinstance(fecha_texto, str)
+        or not fecha_texto
+        or not isinstance(resultado, str)
+        or resultado not in resultados_validos
+        or not isinstance(observaciones, str)
+    ):
+        return jsonify({
+            "ok": False,
+            "mensaje": "Complete la vaca, la fecha y un resultado válido"
+        }), 400
+
+    try:
+        fecha = date.fromisoformat(fecha_texto)
+    except (TypeError, ValueError):
+        return jsonify({
+            "ok": False,
+            "mensaje": "La fecha de palpación no es válida"
+        }), 400
+
+    if fecha > date.today():
+        return jsonify({
+            "ok": False,
+            "mensaje": "La fecha de palpación no puede ser futura"
+        }), 400
+
+    meses_gestacion = datos.get("meses_gestacion")
+    if resultado == "Preñada" and (
+        not isinstance(meses_gestacion, int)
+        or isinstance(meses_gestacion, bool)
+        or not 1 <= meses_gestacion <= 9
+    ):
+        return jsonify({
+            "ok": False,
+            "mensaje": "Indique los meses de gestación (de 1 a 9)"
+        }), 400
+
+    arete = arete.strip()
+    conexion = sqlite3.connect(DB_PATH)
+    try:
+        animal = conexion.execute(
+            "SELECT sexo, etapa FROM animales WHERE arete = ?",
+            (arete,)
+        ).fetchone()
+        if animal is None or animal[0] != "Hembra" or animal[1] != "Ganado":
+            return jsonify({
+                "ok": False,
+                "mensaje": "Solo se pueden registrar palpaciones de vacas del ganado"
+            }), 400
+
+        conexion.execute("""
+            INSERT INTO palpaciones (arete, fecha, resultado, observaciones)
+            VALUES (?, ?, ?, ?)
+        """, (
+            arete,
+            fecha.isoformat(),
+            resultado,
+            observaciones
+        ))
+
+        mensaje = "Palpación registrada correctamente"
+        if resultado == "Preñada":
+            fecha_monta = _sumar_meses(fecha, -meses_gestacion)
+            fecha_probable_parto = fecha_monta + timedelta(days=283)
+            nota_gestacion = (
+                f"Confirmada por palpación del {fecha.isoformat()}; "
+                f"edad estimada: {meses_gestacion} "
+                f"{'mes' if meses_gestacion == 1 else 'meses'}."
+            )
+            if observaciones.strip():
+                nota_gestacion += f"\n{observaciones.strip()}"
+
+            gestacion_existente = conexion.execute("""
+                SELECT id, observaciones
+                FROM gestaciones
+                WHERE arete = ? AND estado != 'Finalizada'
+                ORDER BY id DESC
+                LIMIT 1
+            """, (arete,)).fetchone()
+            if gestacion_existente:
+                observaciones_anteriores = gestacion_existente[1]
+                if (
+                    isinstance(observaciones_anteriores, str)
+                    and observaciones_anteriores.strip()
+                ):
+                    nota_gestacion = (
+                        f"{observaciones_anteriores.strip()}\n{nota_gestacion}"
+                    )
+                conexion.execute("""
+                    UPDATE gestaciones
+                    SET fecha_monta = ?,
+                        fecha_probable_parto = ?,
+                        estado = 'Confirmada',
+                        observaciones = ?
+                    WHERE id = ?
+                """, (
+                    fecha_monta.isoformat(),
+                    fecha_probable_parto.isoformat(),
+                    nota_gestacion,
+                    gestacion_existente[0]
+                ))
+                mensaje = (
+                    "Palpación registrada y gestación existente actualizada"
+                )
+            else:
+                conexion.execute("""
+                    INSERT INTO gestaciones (
+                        arete,
+                        fecha_monta,
+                        fecha_probable_parto,
+                        estado,
+                        observaciones
+                    )
+                    VALUES (?, ?, ?, 'Confirmada', ?)
+                """, (
+                    arete,
+                    fecha_monta.isoformat(),
+                    fecha_probable_parto.isoformat(),
+                    nota_gestacion
+                ))
+                mensaje = "Palpación registrada y gestación confirmada"
+
+        conexion.commit()
+    finally:
+        conexion.close()
+
+    return jsonify({
+        "ok": True,
+        "mensaje": mensaje
+    }), 201
+
+
 @app.route("/alertas", methods=["GET"])
 def listar_alertas():
     conexion = sqlite3.connect(DB_PATH)
@@ -847,6 +1070,47 @@ def listar_alertas():
                 "fecha": fila["fecha_probable_parto"],
                 "dias": dias,
                 "mensaje": "Parto próximo" if dias >= 0 else "Parto atrasado"
+            })
+
+    cursor.execute("""
+        SELECT a.arete, MAX(p.fecha) AS ultima_palpacion
+        FROM animales a
+        LEFT JOIN palpaciones p ON p.arete = a.arete
+        WHERE a.sexo = 'Hembra' AND a.etapa = 'Ganado'
+        GROUP BY a.arete
+    """)
+    for fila in cursor.fetchall():
+        fecha_texto = fila["ultima_palpacion"]
+        if not fecha_texto:
+            alertas.append({
+                "tipo": "palpacion",
+                "arete": fila["arete"],
+                "fecha": "",
+                "dias": 0,
+                "dias_transcurridos": None,
+                "mensaje": "Sin palpación registrada"
+            })
+            continue
+
+        try:
+            fecha = date.fromisoformat(fecha_texto)
+        except ValueError:
+            continue
+
+        dias_transcurridos = (hoy - fecha).days
+        fecha_siguiente = _sumar_meses(
+            fecha,
+            INTERVALO_PALPACION_MESES
+        )
+        dias_hasta_siguiente = (fecha_siguiente - hoy).days
+        if dias_hasta_siguiente <= 0:
+            alertas.append({
+                "tipo": "palpacion",
+                "arete": fila["arete"],
+                "fecha": fecha.isoformat(),
+                "dias": dias_hasta_siguiente,
+                "dias_transcurridos": dias_transcurridos,
+                "mensaje": "Palpación pendiente"
             })
 
     conexion.close()
