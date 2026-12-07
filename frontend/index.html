@@ -24,7 +24,7 @@
 
 <div class="layout">
 
-    <aside class="sidebar">
+    <nav class="sidebar" aria-label="Navegación principal">
 
         <h2>
             Control Ganado
@@ -34,7 +34,7 @@
             Inicio
         </button>
 
-        <button onclick="mostrarCrear()">
+        <button class="nav-crear" onclick="mostrarCrear()">
             Crear Animal
         </button>
 
@@ -64,14 +64,7 @@
             Vacunas
         </button>
 
-        <button id="cerrarSesion"
-                type="button"
-                onclick="cerrarSesionControlGanado()"
-                hidden>
-            Cerrar sesión
-        </button>
-
-    </aside>
+    </nav>
 
     <main id="contenido">
 
@@ -79,12 +72,9 @@
 
 </div>
 
-<div id="auth-gate" class="auth-gate" hidden></div>
-
 <script src="config.js"></script>
-<script src="auth.js"></script>
 <script src="pwa.js"></script>
-<script src="app.js?v=20261204-1945"></script>
+<script src="app.js?v=public-mobile-1"></script>
 
 </body>
 

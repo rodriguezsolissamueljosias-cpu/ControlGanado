@@ -7,7 +7,6 @@ import os
 import sys
 from pathlib import Path
 from datetime import date, timedelta
-from urllib.parse import urlparse
 
 try:
     from .database import DB_PATH, conectar_base_datos, crear_base_datos
@@ -57,17 +56,6 @@ CORS(app, resources={
 })
 
 app.config["MAX_CONTENT_LENGTH"] = 1024 * 1024
-RUTAS_API = (
-    "/api/session",
-    "/animales",
-    "/gestaciones",
-    "/partos",
-    "/celos",
-    "/palpaciones",
-    "/alertas",
-    "/vacunas",
-)
-_CLIENTE_JWKS = None
 
 
 @app.before_request
@@ -84,95 +72,6 @@ def validar_origen():
             "ok": False,
             "mensaje": "La solicitud debe provenir de una interfaz autorizada"
         }), 403
-
-
-def _verificar_token_neon(token):
-    global _CLIENTE_JWKS
-
-    url_jwks = os.environ.get("NEON_AUTH_JWKS_URL")
-    url_auth = os.environ.get("NEON_AUTH_BASE_URL")
-    email_permitido = os.environ.get("CONTROL_GANADO_ALLOWED_EMAIL")
-    if not url_jwks or not url_auth or not email_permitido:
-        return "configuracion_incompleta"
-
-    try:
-        import jwt
-        from jwt import PyJWKClient
-        from jwt.exceptions import PyJWKClientError
-
-        if _CLIENTE_JWKS is None:
-            _CLIENTE_JWKS = PyJWKClient(url_jwks)
-
-        clave = _CLIENTE_JWKS.get_signing_key_from_jwt(token)
-        origen_auth = urlparse(url_auth)
-        emisor = f"{origen_auth.scheme}://{origen_auth.netloc}"
-        reclamos = jwt.decode(
-            token,
-            clave.key,
-            algorithms=["EdDSA"],
-            issuer=emisor,
-            audience=emisor,
-        )
-    except PyJWKClientError:
-        app.logger.exception("No se pudo consultar la llave pública de Neon Auth")
-        return "servicio_auth_no_disponible"
-    except jwt.PyJWTError:
-        return None
-
-    correo = reclamos.get("email")
-    if (
-        not isinstance(correo, str)
-        or correo.casefold() != email_permitido.strip().casefold()
-    ):
-        return "correo_no_autorizado"
-    return correo
-
-
-@app.before_request
-def exigir_autenticacion_en_produccion():
-    if not os.environ.get("VERCEL"):
-        return None
-    if not any(
-        request.path == ruta or request.path.startswith(ruta + "/")
-        for ruta in RUTAS_API
-    ):
-        return None
-
-    autorizacion = request.headers.get("Authorization", "")
-    esquema, separador, token = autorizacion.partition(" ")
-    if esquema.lower() != "bearer" or not separador or not token.strip():
-        return jsonify({
-            "ok": False,
-            "mensaje": "Inicia sesión para continuar"
-        }), 401
-
-    resultado = _verificar_token_neon(token.strip())
-    if resultado == "configuracion_incompleta":
-        app.logger.error(
-            "Faltan NEON_AUTH_BASE_URL, NEON_AUTH_JWKS_URL o "
-            "CONTROL_GANADO_ALLOWED_EMAIL en el entorno de producción"
-        )
-        return jsonify({
-            "ok": False,
-            "mensaje": "La autenticación aún no está configurada en el servidor"
-        }), 503
-    if resultado == "servicio_auth_no_disponible":
-        return jsonify({
-            "ok": False,
-            "mensaje": "El servicio de autenticación no está disponible"
-        }), 503
-    if resultado is None:
-        return jsonify({
-            "ok": False,
-            "mensaje": "La sesión no es válida; inicia sesión de nuevo"
-        }), 401
-    if resultado == "correo_no_autorizado":
-        return jsonify({
-            "ok": False,
-            "codigo": "correo_no_autorizado",
-            "mensaje": "Esta cuenta no está autorizada para acceder a los datos"
-        }), 403
-    return None
 
 
 @app.after_request
@@ -216,11 +115,6 @@ def servir_interfaz(archivo):
     }), 404
 
 
-@app.route("/api/session", methods=["GET"])
-def verificar_sesion():
-    return jsonify({"ok": True})
-
-
 # =========================
 # ANIMALES
 # =========================
@@ -250,10 +144,22 @@ def listar_animales():
 
 @app.route("/animales", methods=["POST"])
 def crear_animal():
-
+    conexion = None
     try:
+        datos = request.get_json(silent=True)
+        if not isinstance(datos, dict):
+            return jsonify({
+                "ok": False,
+                "mensaje": "Envía los datos del animal en formato JSON"
+            }), 400
 
-        datos = request.json
+        arete = datos.get("arete")
+        if not isinstance(arete, str) or not arete.strip():
+            return jsonify({
+                "ok": False,
+                "mensaje": "Ingrese el número de arete"
+            }), 400
+
         etapa = datos.get("etapa", "Ganado")
         if etapa not in ("Cría", "Ganado"):
             return jsonify({
@@ -282,13 +188,13 @@ def crear_animal():
         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         """, (
 
-            datos["arete"],
-            datos["raza"],
-            datos["sexo"],
-            datos["fecha_nacimiento"],
-            datos["observaciones"],
-            datos["estado"],
-            datos["color"],
+            arete.strip(),
+            datos.get("raza", ""),
+            datos.get("sexo", ""),
+            datos.get("fecha_nacimiento", ""),
+            datos.get("observaciones", ""),
+            datos.get("estado", "Activo"),
+            datos.get("color", ""),
             datos.get("arete_madre", ""),
             datos.get("arete_padre", ""),
             datos.get("color_pelaje", ""),
@@ -297,8 +203,6 @@ def crear_animal():
         ))
 
         conexion.commit()
-
-        conexion.close()
 
         return jsonify({
             "ok": True,
@@ -312,12 +216,15 @@ def crear_animal():
             "mensaje": "Ese arete ya existe"
         }), 400
 
-    except Exception as error:
-
+    except Exception:
+        app.logger.exception("No se pudo guardar el animal")
         return jsonify({
             "ok": False,
-            "mensaje": str(error)
+            "mensaje": "No se pudo guardar el animal. Inténtalo de nuevo."
         }), 500
+    finally:
+        if conexion is not None:
+            conexion.close()
 
 
 @app.route("/animales/<arete>/etapa", methods=["PATCH"])

@@ -21,7 +21,7 @@ Abre http://127.0.0.1:8080 en el navegador.
 La aplicación de escritorio se abre en una ventana propia y usa la misma app
 publicada y la misma base Neon que el teléfono. La primera vez pide la URL HTTPS
 de la app y la guarda en `%LOCALAPPDATA%\ControlGanado\config.json`; luego se
-conecta automáticamente al abrirla. Requiere internet y una sesión iniciada.
+conecta automáticamente al abrirla. Requiere internet; no pide iniciar sesión.
 Para compilar el instalador en Windows, instala las dependencias de escritorio
 y compilación, instala Inno Setup 6 y ejecuta:
 
@@ -56,16 +56,16 @@ build definido en `pyproject.toml`.
 La interfaz usa automáticamente el mismo dominio para llamar a la API en
 Vercel, y conserva `http://127.0.0.1:5000` para desarrollo local.
 
-Para conectar Neon, agrega como variables privadas de Vercel `DATABASE_URL`
-(conexión pooled de Neon), `NEON_AUTH_BASE_URL`, `NEON_AUTH_JWKS_URL` y
-`CONTROL_GANADO_ALLOWED_EMAIL` (el correo autorizado para acceder). No incluyas
-la cadena de conexión en el código ni en el frontend. La aplicación crea las
-tablas si no existen.
+Para conectar Neon, agrega como variable privada de Vercel `DATABASE_URL`
+(conexión pooled de Neon). No incluyas la cadena de conexión en el código ni en
+el frontend. La aplicación crea las tablas si no existen.
 
 Los registros de la base instalada de esta computadora se copiaron a Neon; la
 copia local se conserva como respaldo y no se modifica al instalar la versión
-conectada. La restricción CORS no reemplaza la autenticación. Configura todas
-las variables y publica la app antes de iniciar sesión desde los dispositivos.
+conectada. La app no tiene inicio de sesión: cualquiera con el enlace puede
+consultar, agregar, modificar y borrar registros. No guardes datos sensibles.
+Configura `DATABASE_URL` y publica la app para que todos los dispositivos usen
+la misma base Neon.
 
 ## Seguimiento de gestaciones
 

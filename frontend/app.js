@@ -95,12 +95,21 @@ async function cargarAnimales() {
                 `${API_BASE_URL}/animales`
             );
 
-        animales =
-            await respuesta.json();
+        if (!respuesta.ok) {
+            throw new Error(`Error HTTP ${respuesta.status}`);
+        }
+
+        const datos = await respuesta.json();
+        if (!Array.isArray(datos)) {
+            throw new Error("La respuesta de animales no es válida");
+        }
+        animales = datos;
+        return true;
 
     } catch (error) {
 
         console.error(error);
+        return false;
 
     }
 
@@ -352,6 +361,8 @@ function mostrarCrear() {
         </textarea>
 
         <button
+            id="guardarAnimal"
+            type="button"
             onclick="guardarAnimal()">
 
             Guardar Animal
@@ -366,6 +377,7 @@ function mostrarCrear() {
 
 async function guardarAnimal() {
 
+    const boton = document.getElementById("guardarAnimal");
     const numero =
         document.getElementById(
             "numeroArete"
@@ -425,40 +437,46 @@ async function guardarAnimal() {
 
     };
 
-    const respuesta =
-        await fetch(
-            `${API_BASE_URL}/animales`,
-            {
-                method: "POST",
+    boton.disabled = true;
+    boton.textContent = "Guardando...";
 
-                headers: {
-                    "Content-Type":
-                        "application/json"
-                },
+    try {
+        const respuesta = await fetch(`${API_BASE_URL}/animales`, {
+            method: "POST",
+            headers: {
+                "Content-Type": "application/json"
+            },
+            body: JSON.stringify(animal)
+        });
+        const datos = await respuesta.json().catch(() => null);
 
-                body:
-                    JSON.stringify(
-                        animal
-                    )
+        if (!respuesta.ok || !datos || !datos.ok) {
+            throw new Error(
+                datos && datos.mensaje
+                    ? datos.mensaje
+                    : `No se pudo guardar el animal (HTTP ${respuesta.status}).`
+            );
+        }
 
-            }
-        );
-
-    const datos =
-        await respuesta.json();
-
-    if (datos.ok) {
-
-        await cargarAnimales();
-
+        const animalesCargados = await cargarAnimales();
         mostrarAnimales();
-
-    } else {
-
-        alert(
-            datos.mensaje
+        mostrarAvisoOperacion(
+            animalesCargados
+                ? "Animal guardado correctamente."
+                : "El animal se guardó, pero no se pudo actualizar la lista. Recarga la página para verificarlo.",
+            !animalesCargados
         );
-
+    } catch (error) {
+        console.error("No se pudo guardar el animal.", error);
+        mostrarAvisoOperacion(
+            error instanceof TypeError
+                ? "No se pudo conectar con el servidor. Verifica tu conexión e inténtalo de nuevo."
+                : error.message || "No se pudo guardar el animal.",
+            true
+        );
+    } finally {
+        boton.disabled = false;
+        boton.textContent = "Guardar Animal";
     }
 
 }
@@ -1584,41 +1602,6 @@ async function eliminarVacuna(vacunaId) {
 }
 
 async function iniciar() {
-    if (window.CONTROL_GANADO_AUTH_REQUIRED) {
-        const auth = window.CONTROL_GANADO_AUTH;
-        const botonCerrarSesion = document.getElementById("cerrarSesion");
-
-        try {
-            await auth.ready;
-            if (!auth.user) {
-                auth.mostrarPantalla();
-                return;
-            }
-
-            const respuesta = await fetch(`${API_BASE_URL}/api/session`);
-            const resultado = await respuesta.json();
-            if (!respuesta.ok) {
-                if (
-                    respuesta.status === 401 ||
-                    resultado.codigo === "correo_no_autorizado"
-                ) {
-                    await auth.cerrarSesion();
-                } else {
-                    auth.mostrarPantalla(resultado.mensaje);
-                }
-                return;
-            }
-        } catch (error) {
-            console.error("No se pudo validar el acceso a Control Ganado.", error);
-            auth.mostrarPantalla(
-                "No se pudo conectar con el servidor. Inténtalo de nuevo."
-            );
-            return;
-        }
-
-        botonCerrarSesion.hidden = false;
-    }
-
     await cargarAnimales();
 
     await cargarGestaciones();
@@ -1635,5 +1618,4 @@ async function iniciar() {
 
 }
 
-window.iniciarControlGanado = iniciar;
 iniciar();
