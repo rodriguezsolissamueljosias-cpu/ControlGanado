@@ -1520,7 +1520,9 @@ function mostrarVacunas() {
             <input id="dosisVacuna" placeholder="Ej. 2 ml">
             <label>Observaciones</label>
             <textarea id="observacionesVacuna"></textarea>
-            <button type="button" onclick="guardarVacuna()">Guardar Vacuna</button>
+            <button id="guardarVacuna" type="button" onclick="guardarVacuna()">
+                Guardar Vacuna
+            </button>
         </div>
         <br>
         <div class="card">
@@ -1545,6 +1547,7 @@ function mostrarVacunas() {
 }
 
 async function guardarVacuna() {
+    const boton = document.getElementById("guardarVacuna");
     const datos = {
         arete: document.getElementById("areteVacuna").value,
         vacuna: document.getElementById("nombreVacuna").value.trim(),
@@ -1554,15 +1557,42 @@ async function guardarVacuna() {
         observaciones: document.getElementById("observacionesVacuna").value.trim()
     };
 
-    const respuesta = await fetch(`${API_BASE_URL}/vacunas`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(datos)
-    });
+    boton.disabled = true;
+    boton.textContent = "Guardando...";
 
-    const resultado = await respuesta.json();
-    alert(resultado.mensaje);
-    if (resultado.ok) mostrarVacunas();
+    try {
+        const respuesta = await fetch(`${API_BASE_URL}/vacunas`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(datos)
+        });
+        const resultado = await respuesta.json().catch(() => null);
+
+        if (!respuesta.ok || !resultado || !resultado.ok) {
+            throw new Error(
+                resultado && resultado.mensaje
+                    ? resultado.mensaje
+                    : `No se pudo registrar la vacuna (HTTP ${respuesta.status}).`
+            );
+        }
+
+        mostrarVacunas();
+        mostrarAvisoOperacion(
+            resultado.mensaje || "Vacuna registrada correctamente.",
+            false
+        );
+    } catch (error) {
+        console.error("No se pudo registrar la vacuna.", error);
+        mostrarAvisoOperacion(
+            error instanceof TypeError
+                ? "No se pudo conectar con el servidor. Verifica tu conexión e inténtalo de nuevo."
+                : error.message || "No se pudo registrar la vacuna.",
+            true
+        );
+    } finally {
+        boton.disabled = false;
+        boton.textContent = "Guardar Vacuna";
+    }
 }
 
 async function cargarListaVacunas() {
