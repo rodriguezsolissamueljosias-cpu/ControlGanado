@@ -37,9 +37,6 @@ def encontrar_compilador_inno():
 
 
 def main():
-    if not (ROOT / "database" / "control_ganado.db").is_file():
-        raise FileNotFoundError("No se encontró la base de datos inicial.")
-
     comando = [
         sys.executable,
         "-m",
@@ -58,10 +55,6 @@ def main():
         str(BUILD_DIR / "pyinstaller"),
         "--collect-all",
         "webview",
-        "--add-data",
-        f"{ROOT / 'frontend'};frontend",
-        "--add-data",
-        f"{ROOT / 'database' / 'control_ganado.db'};database",
         str(ROOT / "desktop_launcher.py"),
     ]
     subprocess.run(comando, cwd=ROOT, check=True)

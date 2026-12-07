@@ -7,11 +7,12 @@ import os
 import sys
 from pathlib import Path
 from datetime import date, timedelta
+from urllib.parse import urlparse
 
 try:
-    from .database import DB_PATH, crear_base_datos
+    from .database import DB_PATH, conectar_base_datos, crear_base_datos
 except ImportError:
-    from database import DB_PATH, crear_base_datos
+    from database import DB_PATH, conectar_base_datos, crear_base_datos
 
 app = Flask(__name__)
 INTERVALO_PALPACION_MESES = 3
@@ -56,6 +57,17 @@ CORS(app, resources={
 })
 
 app.config["MAX_CONTENT_LENGTH"] = 1024 * 1024
+RUTAS_API = (
+    "/api/session",
+    "/animales",
+    "/gestaciones",
+    "/partos",
+    "/celos",
+    "/palpaciones",
+    "/alertas",
+    "/vacunas",
+)
+_CLIENTE_JWKS = None
 
 
 @app.before_request
@@ -72,6 +84,95 @@ def validar_origen():
             "ok": False,
             "mensaje": "La solicitud debe provenir de una interfaz autorizada"
         }), 403
+
+
+def _verificar_token_neon(token):
+    global _CLIENTE_JWKS
+
+    url_jwks = os.environ.get("NEON_AUTH_JWKS_URL")
+    url_auth = os.environ.get("NEON_AUTH_BASE_URL")
+    email_permitido = os.environ.get("CONTROL_GANADO_ALLOWED_EMAIL")
+    if not url_jwks or not url_auth or not email_permitido:
+        return "configuracion_incompleta"
+
+    try:
+        import jwt
+        from jwt import PyJWKClient
+        from jwt.exceptions import PyJWKClientError
+
+        if _CLIENTE_JWKS is None:
+            _CLIENTE_JWKS = PyJWKClient(url_jwks)
+
+        clave = _CLIENTE_JWKS.get_signing_key_from_jwt(token)
+        origen_auth = urlparse(url_auth)
+        emisor = f"{origen_auth.scheme}://{origen_auth.netloc}"
+        reclamos = jwt.decode(
+            token,
+            clave.key,
+            algorithms=["EdDSA"],
+            issuer=emisor,
+            audience=emisor,
+        )
+    except PyJWKClientError:
+        app.logger.exception("No se pudo consultar la llave pública de Neon Auth")
+        return "servicio_auth_no_disponible"
+    except jwt.PyJWTError:
+        return None
+
+    correo = reclamos.get("email")
+    if (
+        not isinstance(correo, str)
+        or correo.casefold() != email_permitido.strip().casefold()
+    ):
+        return "correo_no_autorizado"
+    return correo
+
+
+@app.before_request
+def exigir_autenticacion_en_produccion():
+    if not os.environ.get("VERCEL"):
+        return None
+    if not any(
+        request.path == ruta or request.path.startswith(ruta + "/")
+        for ruta in RUTAS_API
+    ):
+        return None
+
+    autorizacion = request.headers.get("Authorization", "")
+    esquema, separador, token = autorizacion.partition(" ")
+    if esquema.lower() != "bearer" or not separador or not token.strip():
+        return jsonify({
+            "ok": False,
+            "mensaje": "Inicia sesión para continuar"
+        }), 401
+
+    resultado = _verificar_token_neon(token.strip())
+    if resultado == "configuracion_incompleta":
+        app.logger.error(
+            "Faltan NEON_AUTH_BASE_URL, NEON_AUTH_JWKS_URL o "
+            "CONTROL_GANADO_ALLOWED_EMAIL en el entorno de producción"
+        )
+        return jsonify({
+            "ok": False,
+            "mensaje": "La autenticación aún no está configurada en el servidor"
+        }), 503
+    if resultado == "servicio_auth_no_disponible":
+        return jsonify({
+            "ok": False,
+            "mensaje": "El servicio de autenticación no está disponible"
+        }), 503
+    if resultado is None:
+        return jsonify({
+            "ok": False,
+            "mensaje": "La sesión no es válida; inicia sesión de nuevo"
+        }), 401
+    if resultado == "correo_no_autorizado":
+        return jsonify({
+            "ok": False,
+            "codigo": "correo_no_autorizado",
+            "mensaje": "Esta cuenta no está autorizada para acceder a los datos"
+        }), 403
+    return None
 
 
 @app.after_request
@@ -115,6 +216,11 @@ def servir_interfaz(archivo):
     }), 404
 
 
+@app.route("/api/session", methods=["GET"])
+def verificar_sesion():
+    return jsonify({"ok": True})
+
+
 # =========================
 # ANIMALES
 # =========================
@@ -122,9 +228,7 @@ def servir_interfaz(archivo):
 @app.route("/animales", methods=["GET"])
 def listar_animales():
 
-    conexion = sqlite3.connect(DB_PATH)
-
-    conexion.row_factory = sqlite3.Row
+    conexion = conectar_base_datos(DB_PATH)
 
     cursor = conexion.cursor()
 
@@ -157,7 +261,7 @@ def crear_animal():
                 "mensaje": "La etapa del animal no es válida"
             }), 400
 
-        conexion = sqlite3.connect(DB_PATH)
+        conexion = conectar_base_datos(DB_PATH)
 
         cursor = conexion.cursor()
 
@@ -226,7 +330,7 @@ def cambiar_etapa_animal(arete):
             "mensaje": "La etapa debe ser Cría, Ganado o Vendido"
         }), 400
 
-    conexion = sqlite3.connect(DB_PATH)
+    conexion = conectar_base_datos(DB_PATH)
     cursor = conexion.cursor()
     cursor.execute(
         "UPDATE animales SET etapa = ? WHERE arete = ?",
@@ -248,7 +352,7 @@ def cambiar_etapa_animal(arete):
 
 @app.route("/animales/<arete>/cria", methods=["DELETE"])
 def eliminar_cria(arete):
-    conexion = sqlite3.connect(DB_PATH)
+    conexion = conectar_base_datos(DB_PATH)
     cursor = conexion.cursor()
     animal = cursor.execute(
         "SELECT etapa FROM animales WHERE arete = ?",
@@ -280,7 +384,7 @@ def eliminar_cria(arete):
 @app.route("/animales/<arete>", methods=["DELETE"])
 def eliminar_animal(arete):
 
-    conexion = sqlite3.connect(DB_PATH)
+    conexion = conectar_base_datos(DB_PATH)
 
     cursor = conexion.cursor()
 
@@ -305,7 +409,7 @@ def eliminar_animal(arete):
 @app.route("/animales/<arete>", methods=["PUT"])
 def actualizar_animal(arete):
     datos = request.get_json(silent=True) or {}
-    conexion = sqlite3.connect(DB_PATH)
+    conexion = conectar_base_datos(DB_PATH)
     cursor = conexion.cursor()
     cursor.execute(
         """
@@ -350,8 +454,7 @@ def actualizar_animal(arete):
 
 @app.route("/animales/<arete>/genealogia", methods=["GET"])
 def obtener_genealogia(arete):
-    conexion = sqlite3.connect(DB_PATH)
-    conexion.row_factory = sqlite3.Row
+    conexion = conectar_base_datos(DB_PATH)
     cursor = conexion.cursor()
     animal = cursor.execute(
         "SELECT * FROM animales WHERE arete = ?",
@@ -381,8 +484,7 @@ def obtener_genealogia(arete):
 @app.route("/gestaciones", methods=["GET"])
 def listar_gestaciones():
 
-    conexion = sqlite3.connect(DB_PATH)
-    conexion.row_factory = sqlite3.Row
+    conexion = conectar_base_datos(DB_PATH)
 
     cursor = conexion.cursor()
     cursor.execute("""
@@ -445,7 +547,7 @@ def registrar_gestacion():
                     "mensaje": "La fecha probable de parto no es válida"
                 }), 400
 
-        conexion = sqlite3.connect(DB_PATH)
+        conexion = conectar_base_datos(DB_PATH)
         cursor = conexion.cursor()
 
         animal = cursor.execute(
@@ -501,7 +603,7 @@ def registrar_gestacion():
 @app.route("/gestaciones/<int:gestacion_id>", methods=["DELETE"])
 def eliminar_gestacion(gestacion_id):
 
-    conexion = sqlite3.connect(DB_PATH)
+    conexion = conectar_base_datos(DB_PATH)
     cursor = conexion.cursor()
 
     parto = cursor.execute(
@@ -543,8 +645,7 @@ def eliminar_gestacion(gestacion_id):
 @app.route("/partos/proximos", methods=["GET"])
 def listar_proximos_partos():
 
-    conexion = sqlite3.connect(DB_PATH)
-    conexion.row_factory = sqlite3.Row
+    conexion = conectar_base_datos(DB_PATH)
     cursor = conexion.cursor()
 
     cursor.execute("""
@@ -554,19 +655,20 @@ def listar_proximos_partos():
             g.fecha_monta,
             g.fecha_probable_parto,
             g.estado,
-            g.observaciones,
-            CAST(
-                julianday(g.fecha_probable_parto)
-                - julianday(date('now', 'localtime'))
-                AS INTEGER
-            )
-                AS dias_restantes
+            g.observaciones
         FROM gestaciones g
         WHERE g.estado != 'Finalizada'
         ORDER BY g.fecha_probable_parto ASC
     """)
 
-    proximos = [dict(fila) for fila in cursor.fetchall()]
+    hoy = date.today()
+    proximos = []
+    for fila in cursor.fetchall():
+        parto = dict(fila)
+        parto["dias_restantes"] = (
+            date.fromisoformat(parto["fecha_probable_parto"]) - hoy
+        ).days
+        proximos.append(parto)
     conexion.close()
 
     return jsonify(proximos)
@@ -575,8 +677,7 @@ def listar_proximos_partos():
 @app.route("/partos", methods=["GET"])
 def listar_partos():
 
-    conexion = sqlite3.connect(DB_PATH)
-    conexion.row_factory = sqlite3.Row
+    conexion = conectar_base_datos(DB_PATH)
     cursor = conexion.cursor()
 
     cursor.execute("""
@@ -612,7 +713,7 @@ def registrar_parto():
                 "mensaje": "La fecha del parto no es válida"
             }), 400
 
-        conexion = sqlite3.connect(DB_PATH)
+        conexion = conectar_base_datos(DB_PATH)
         cursor = conexion.cursor()
 
         animal = cursor.execute(
@@ -734,7 +835,7 @@ def registrar_parto():
 
 @app.route("/partos/<int:parto_id>", methods=["DELETE"])
 def eliminar_parto(parto_id):
-    conexion = sqlite3.connect(DB_PATH)
+    conexion = conectar_base_datos(DB_PATH)
     cursor = conexion.cursor()
     cursor.execute("DELETE FROM partos WHERE id = ?", (parto_id,))
     eliminados = cursor.rowcount
@@ -759,8 +860,7 @@ def eliminar_parto(parto_id):
 
 @app.route("/celos", methods=["GET"])
 def listar_celos():
-    conexion = sqlite3.connect(DB_PATH)
-    conexion.row_factory = sqlite3.Row
+    conexion = conectar_base_datos(DB_PATH)
     cursor = conexion.cursor()
     cursor.execute("""
         SELECT c.*, a.raza
@@ -805,7 +905,7 @@ def registrar_celo():
             "mensaje": "La fecha del celo no es válida"
         }), 400
 
-    conexion = sqlite3.connect(DB_PATH)
+    conexion = conectar_base_datos(DB_PATH)
     cursor = conexion.cursor()
     animal = cursor.execute(
         "SELECT etapa, sexo FROM animales WHERE arete = ?",
@@ -841,7 +941,7 @@ def registrar_celo():
 
 @app.route("/celos/<int:celo_id>", methods=["DELETE"])
 def eliminar_celo(celo_id):
-    conexion = sqlite3.connect(DB_PATH)
+    conexion = conectar_base_datos(DB_PATH)
     cursor = conexion.cursor()
     cursor.execute("DELETE FROM celos WHERE id = ?", (celo_id,))
     conexion.commit()
@@ -860,8 +960,7 @@ def eliminar_celo(celo_id):
 
 @app.route("/palpaciones", methods=["GET"])
 def listar_palpaciones():
-    conexion = sqlite3.connect(DB_PATH)
-    conexion.row_factory = sqlite3.Row
+    conexion = conectar_base_datos(DB_PATH)
     filas = conexion.execute("""
         SELECT p.*, a.sexo, a.etapa
         FROM palpaciones p
@@ -921,7 +1020,7 @@ def registrar_palpacion():
         }), 400
 
     arete = arete.strip()
-    conexion = sqlite3.connect(DB_PATH)
+    conexion = conectar_base_datos(DB_PATH)
     try:
         animal = conexion.execute(
             "SELECT sexo, etapa FROM animales WHERE arete = ?",
@@ -1017,8 +1116,7 @@ def registrar_palpacion():
 
 @app.route("/alertas", methods=["GET"])
 def listar_alertas():
-    conexion = sqlite3.connect(DB_PATH)
-    conexion.row_factory = sqlite3.Row
+    conexion = conectar_base_datos(DB_PATH)
     cursor = conexion.cursor()
     hoy = date.today()
     alertas = []
@@ -1124,8 +1222,7 @@ def listar_alertas():
 
 @app.route("/vacunas", methods=["GET"])
 def listar_vacunas():
-    conexion = sqlite3.connect(DB_PATH)
-    conexion.row_factory = sqlite3.Row
+    conexion = conectar_base_datos(DB_PATH)
     cursor = conexion.cursor()
     cursor.execute("SELECT * FROM vacunas ORDER BY fecha_aplicacion DESC")
     vacunas = [dict(fila) for fila in cursor.fetchall()]
@@ -1147,7 +1244,7 @@ def registrar_vacuna():
                 "mensaje": "Complete el animal, la vacuna y la fecha"
             }), 400
 
-        conexion = sqlite3.connect(DB_PATH)
+        conexion = conectar_base_datos(DB_PATH)
         cursor = conexion.cursor()
         animal = cursor.execute(
             "SELECT etapa FROM animales WHERE arete = ?",
@@ -1198,7 +1295,7 @@ def registrar_vacuna():
 
 @app.route("/vacunas/<int:vacuna_id>", methods=["DELETE"])
 def eliminar_vacuna(vacuna_id):
-    conexion = sqlite3.connect(DB_PATH)
+    conexion = conectar_base_datos(DB_PATH)
     cursor = conexion.cursor()
     cursor.execute("DELETE FROM vacunas WHERE id = ?", (vacuna_id,))
     eliminadas = cursor.rowcount

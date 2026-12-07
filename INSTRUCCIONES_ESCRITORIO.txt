@@ -2,11 +2,13 @@ Control Ganado - aplicación de escritorio para Windows
 
 1. Ejecute ControlGanado-Instalador.exe y complete la instalación.
 2. Abra Control Ganado desde el acceso directo del escritorio o el menú Inicio.
-3. La aplicación se abre en una ventana propia. No necesita internet.
-4. Los datos se guardan en la carpeta local de Windows:
-   %LOCALAPPDATA%\ControlGanado\database
-5. Para respaldarlos, cierre la aplicación y copie
-   control_ganado.db a otro lugar seguro.
+3. La primera vez, pegue la dirección HTTPS publicada de Control Ganado.
+   La aplicación la guardará en:
+   %LOCALAPPDATA%\ControlGanado\config.json
+4. Después, se conectará automáticamente al abrirla. Requiere internet y una
+   sesión iniciada. Usa la misma base de datos que la aplicación del teléfono.
+5. La base local anterior se conserva como copia de seguridad; el instalador
+   nuevo no la modifica ni la usa.
 
 Esta versión usa Microsoft Edge WebView2 Runtime. Normalmente ya está
 instalado en Windows 10 y Windows 11. Si la ventana no abre, instale el

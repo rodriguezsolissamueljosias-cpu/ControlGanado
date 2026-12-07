@@ -1584,6 +1584,40 @@ async function eliminarVacuna(vacunaId) {
 }
 
 async function iniciar() {
+    if (window.CONTROL_GANADO_AUTH_REQUIRED) {
+        const auth = window.CONTROL_GANADO_AUTH;
+        const botonCerrarSesion = document.getElementById("cerrarSesion");
+
+        try {
+            await auth.ready;
+            if (!auth.user) {
+                auth.mostrarPantalla();
+                return;
+            }
+
+            const respuesta = await fetch(`${API_BASE_URL}/api/session`);
+            const resultado = await respuesta.json();
+            if (!respuesta.ok) {
+                if (
+                    respuesta.status === 401 ||
+                    resultado.codigo === "correo_no_autorizado"
+                ) {
+                    await auth.cerrarSesion();
+                } else {
+                    auth.mostrarPantalla(resultado.mensaje);
+                }
+                return;
+            }
+        } catch (error) {
+            console.error("No se pudo validar el acceso a Control Ganado.", error);
+            auth.mostrarPantalla(
+                "No se pudo conectar con el servidor. Inténtalo de nuevo."
+            );
+            return;
+        }
+
+        botonCerrarSesion.hidden = false;
+    }
 
     await cargarAnimales();
 
@@ -1601,4 +1635,5 @@ async function iniciar() {
 
 }
 
+window.iniciarControlGanado = iniciar;
 iniciar();
