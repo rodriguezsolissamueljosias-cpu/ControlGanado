@@ -23,3 +23,5 @@ public/
 .DS_Store
 Thumbs.db
 .neon
+.agents/
+skills-lock.json

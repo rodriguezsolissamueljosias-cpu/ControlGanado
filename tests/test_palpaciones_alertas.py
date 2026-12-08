@@ -113,6 +113,66 @@ class PalpacionesAlertasTests(unittest.TestCase):
         self.assertIn("celo", {alerta["tipo"] for alerta in alertas})
         self.assertIn("parto", {alerta["tipo"] for alerta in alertas})
 
+    def test_alerta_secado_desde_siete_meses_hasta_la_fecha_probable_de_parto(self):
+        hoy = date.today()
+        parto_proximo = hoy + timedelta(days=50)
+        parto_futuro = hoy + timedelta(days=120)
+        parto_pasado = hoy - timedelta(days=10)
+        conexion = sqlite3.connect(self.ruta_db)
+        try:
+            conexion.executemany(
+                """
+                INSERT INTO gestaciones (
+                    arete, fecha_monta, fecha_probable_parto, estado
+                )
+                VALUES (?, ?, ?, ?)
+                """,
+                (
+                    (
+                        "SECADO",
+                        hoy.isoformat(),
+                        parto_proximo.isoformat(),
+                        "Confirmada",
+                    ),
+                    (
+                        "AUN_NO",
+                        hoy.isoformat(),
+                        parto_futuro.isoformat(),
+                        "Activa",
+                    ),
+                    (
+                        "PARTO_PASADO",
+                        hoy.isoformat(),
+                        parto_pasado.isoformat(),
+                        "Activa",
+                    ),
+                    (
+                        "FINALIZADA",
+                        hoy.isoformat(),
+                        parto_proximo.isoformat(),
+                        "Finalizada",
+                    ),
+                ),
+            )
+            conexion.commit()
+        finally:
+            conexion.close()
+
+        respuesta = self.cliente.get("/alertas")
+
+        self.assertEqual(respuesta.status_code, 200)
+        secados = [
+            alerta for alerta in respuesta.get_json()
+            if alerta["tipo"] == "secado"
+        ]
+        self.assertEqual([alerta["arete"] for alerta in secados], ["SECADO"])
+        self.assertLessEqual(secados[0]["dias"], 0)
+        self.assertEqual(
+            secados[0]["fecha"],
+            app_module._sumar_meses(parto_proximo, -2).isoformat(),
+        )
+        self.assertIn("Secado pendiente", secados[0]["mensaje"])
+
     def test_registra_palpacion_valida_y_rechaza_fecha_futura(self):
         self.agregar_animal("A-1")
         fecha = date.today().isoformat()

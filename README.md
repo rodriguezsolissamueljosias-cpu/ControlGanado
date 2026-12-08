@@ -75,6 +75,11 @@ de 30 días solo incluye partos entre hoy y los próximos 30 días, usando la
 fecha local de la computadora. Una gestación deja de estar pendiente al
 registrar su parto.
 
+Las alertas de inicio indican cuándo una vaca llega a los siete meses de
+gestación para iniciar el secado, calculado como dos meses antes de la fecha
+probable de parto. El aviso permanece pendiente hasta la fecha estimada del
+parto o hasta que se registre como finalizada.
+
 Al registrar una palpación como **Preñada**, indica los meses estimados que
 informó quien realizó el examen. La aplicación guarda la palpación y crea o
 actualiza la gestación con una fecha de monta aproximada y la fecha probable

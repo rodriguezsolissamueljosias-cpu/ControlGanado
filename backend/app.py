@@ -15,6 +15,7 @@ except ImportError:
 
 app = Flask(__name__)
 INTERVALO_PALPACION_MESES = 3
+MESES_ANTES_PARTO_PARA_SECADO = 2
 FRONTEND_DIR = (
     Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent.parent))
     / "frontend"
@@ -1067,6 +1068,27 @@ def listar_alertas():
             fecha = date.fromisoformat(fila["fecha_probable_parto"])
         except ValueError:
             continue
+
+        fecha_secado = _sumar_meses(
+            fecha,
+            -MESES_ANTES_PARTO_PARA_SECADO
+        )
+        dias_para_secado = (fecha_secado - hoy).days
+        if fecha_secado <= hoy < fecha:
+            alertas.append({
+                "tipo": "secado",
+                "arete": fila["arete"],
+                "fecha": fecha_secado.isoformat(),
+                "dias": dias_para_secado,
+                "mensaje": (
+                    "Cumple 7 meses: iniciar el secado y preparar la vaca "
+                    f"para el parto previsto el {fecha.isoformat()}"
+                    if dias_para_secado == 0
+                    else "Secado pendiente; preparar la vaca para el parto "
+                    f"previsto el {fecha.isoformat()}"
+                )
+            })
+
         dias = (fecha - hoy).days
         if dias <= 30:
             alertas.append({

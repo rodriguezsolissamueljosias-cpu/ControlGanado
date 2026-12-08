@@ -5,8 +5,8 @@ Control Ganado - aplicación de escritorio para Windows
 3. La primera vez, pegue la dirección HTTPS publicada de Control Ganado.
    La aplicación la guardará en:
    %LOCALAPPDATA%\ControlGanado\config.json
-4. Después, se conectará automáticamente al abrirla. Requiere internet y una
-   sesión iniciada. Usa la misma base de datos que la aplicación del teléfono.
+4. Después, se conectará automáticamente al abrirla. Requiere internet y usa
+   la misma base de datos que la aplicación del teléfono.
 5. La base local anterior se conserva como copia de seguridad; el instalador
    nuevo no la modifica ni la usa.
 

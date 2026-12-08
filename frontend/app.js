@@ -269,7 +269,13 @@ async function cargarAlertasInicio() {
             <thead><tr><th>Tipo</th><th>Arete</th><th>Fecha / referencia</th><th>Aviso</th><th>Días</th></tr></thead>
             <tbody>${alertas.map(a => `
                 <tr>
-                    <td>${a.tipo === "celo" ? "Celo" : a.tipo === "parto" ? "Parto" : "Palpación"}</td>
+                    <td>${a.tipo === "celo"
+                        ? "Celo"
+                        : a.tipo === "parto"
+                            ? "Parto"
+                            : a.tipo === "secado"
+                                ? "Secado"
+                                : "Palpación"}</td>
                     <td>${escaparHTML(a.arete)}</td>
                     <td>${escaparHTML(a.fecha || "Sin registro")}</td>
                     <td>${escaparHTML(a.mensaje || "")}</td>
@@ -277,7 +283,11 @@ async function cargarAlertasInicio() {
                         ? (a.dias_transcurridos == null
                             ? "-"
                             : `${a.dias_transcurridos} días`)
-                        : `${a.dias} días`}</td>
+                        : a.tipo === "secado"
+                            ? (a.dias === 0
+                                ? "Hoy"
+                                : `Pendiente hace ${Math.abs(a.dias)} días`)
+                            : `${a.dias} días`}</td>
                 </tr>`).join("")}</tbody>
         </table></div>`
         : `<p>No hay alertas reproductivas ni de palpación.</p>`;
