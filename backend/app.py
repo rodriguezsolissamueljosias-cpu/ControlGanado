@@ -2,6 +2,7 @@ from flask import Flask, request, jsonify, send_from_directory
 from flask_cors import CORS
 
 import calendar
+import ipaddress
 import sqlite3
 import os
 import sys
@@ -16,10 +17,48 @@ except ImportError:
 app = Flask(__name__)
 INTERVALO_PALPACION_MESES = 3
 MESES_ANTES_PARTO_PARA_SECADO = 2
+IPS_PERMITIDAS_PREDETERMINADAS = (
+    "190.211.126.24",
+    "fe80::7c1b:caff:fe8e:203d",
+    "2803:5840:81c0:7400:7c1b:caff:fe8e:203d",
+    "2803:5840:81c0:7400:99ea:34f5:12be:cd0c",
+    "fe80::14aa:40ff:fefc:274d",
+    "2803:5840:81c0:7400:14aa:40ff:fefc:274d",
+    "2803:5840:81c0:7400:55d0:618a:735d:ad05",
+)
 FRONTEND_DIR = (
     Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent.parent))
     / "frontend"
 )
+
+
+def _normalizar_ip(direccion):
+    try:
+        ip = ipaddress.ip_address(direccion.strip())
+    except (AttributeError, ValueError):
+        return None
+
+    if isinstance(ip, ipaddress.IPv6Address) and ip.ipv4_mapped:
+        ip = ip.ipv4_mapped
+    return ip.compressed
+
+
+def _cargar_ips_permitidas():
+    configuradas = os.environ.get("CONTROL_GANADO_ALLOWED_IPS")
+    direcciones = (
+        configuradas.split(",")
+        if configuradas is not None
+        else IPS_PERMITIDAS_PREDETERMINADAS
+    )
+    ips = {_normalizar_ip(direccion) for direccion in direcciones}
+    if None in ips or not ips:
+        raise RuntimeError(
+            "CONTROL_GANADO_ALLOWED_IPS debe contener direcciones IP válidas"
+        )
+    return frozenset(ips)
+
+
+IPS_PERMITIDAS = _cargar_ips_permitidas()
 
 
 def _sumar_meses(fecha, meses):
@@ -57,6 +96,20 @@ CORS(app, resources={
 })
 
 app.config["MAX_CONTENT_LENGTH"] = 1024 * 1024
+
+
+@app.before_request
+def validar_ip_permitida():
+    if not os.environ.get("VERCEL"):
+        return None
+
+    ip_cliente = _normalizar_ip(request.headers.get("x-forwarded-for", ""))
+    if ip_cliente not in IPS_PERMITIDAS:
+        return jsonify({
+            "ok": False,
+            "mensaje": "Acceso no disponible desde esta dirección de red"
+        }), 403
+    return None
 
 
 @app.before_request

@@ -47,11 +47,12 @@ una ventana propia.
 
 ## Desplegar la aplicación completa en Vercel
 
-Este repositorio incluye un entrypoint Flask (`pyproject.toml`) y prepara los
-archivos de `frontend/` en `public/` durante el build. Al importar el repo en
-Vercel, selecciona **Flask** y deja el directorio raíz del proyecto en la raíz
-del repositorio; no lo cambies a `frontend/`. Vercel usará Python 3.12 y el
-build definido en `pyproject.toml`.
+Este repositorio incluye un entrypoint Flask (`pyproject.toml`). El frontend se
+sirve a través de Flask para que la restricción de IP también se aplique a la
+interfaz y no haya archivos estáticos públicos que la evadan. Al importar el
+repo en Vercel, selecciona **Flask** y deja el directorio raíz del proyecto en
+la raíz del repositorio; no lo cambies a `frontend/`. Vercel usará Python 3.12
+y el build definido en `pyproject.toml`.
 
 La interfaz usa automáticamente el mismo dominio para llamar a la API en
 Vercel, y conserva `http://127.0.0.1:5000` para desarrollo local.
@@ -60,12 +61,29 @@ Para conectar Neon, agrega como variable privada de Vercel `DATABASE_URL`
 (conexión pooled de Neon). No incluyas la cadena de conexión en el código ni en
 el frontend. La aplicación crea las tablas si no existen.
 
+En Vercel, la aplicación solo acepta solicitudes desde las direcciones
+configuradas en `CONTROL_GANADO_ALLOWED_IPS`, separadas por comas. Si no se
+define esa variable, usa `190.211.126.24` y las IPv6 compartidas para ambos
+dispositivos: `fe80::7c1b:caff:fe8e:203d`,
+`2803:5840:81c0:7400:7c1b:caff:fe8e:203d`,
+`2803:5840:81c0:7400:99ea:34f5:12be:cd0c`,
+`fe80::14aa:40ff:fefc:274d`,
+`2803:5840:81c0:7400:14aa:40ff:fefc:274d` y
+`2803:5840:81c0:7400:55d0:618a:735d:ad05`. Las direcciones `fe80::` son
+locales al enlace y Vercel no las puede recibir como IP pública; están incluidas
+como pediste, pero no conceden acceso desde Internet. Al definir la variable,
+incluye en ella todas las direcciones que quieras permitir; reemplaza la lista
+predeterminada. Vercel proporciona la IP pública del visitante mediante
+`X-Forwarded-For`; las solicitudes sin una IP válida y permitida se rechazan.
+La restricción se aplica únicamente en Vercel, no al desarrollo local ni a la
+aplicación de escritorio.
+
 Los registros de la base instalada de esta computadora se copiaron a Neon; la
 copia local se conserva como respaldo y no se modifica al instalar la versión
-conectada. La app no tiene inicio de sesión: cualquiera con el enlace puede
-consultar, agregar, modificar y borrar registros. No guardes datos sensibles.
-Configura `DATABASE_URL` y publica la app para que todos los dispositivos usen
-la misma base Neon.
+conectada. La app no tiene inicio de sesión; la lista de IP es la única
+restricción de acceso. Si cambia la IP pública del teléfono o de la red, agrega
+la nueva dirección a `CONTROL_GANADO_ALLOWED_IPS` en Vercel y vuelve a
+desplegar. No guardes datos sensibles.
 
 ## Seguimiento de gestaciones
 
