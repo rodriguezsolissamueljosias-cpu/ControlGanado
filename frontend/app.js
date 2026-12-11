@@ -323,33 +323,10 @@ function mostrarPanelFinca() {
     const nombreFinca = fincaActual === 1 ? "Finca 1" : "Finca 2";
     document.getElementById("contenido").innerHTML = `
         <div class="card">
-            <h1>${nombreFinca}</h1>
+            <h1>Administración ${nombreFinca}</h1>
             <p class="texto-ayuda">
                 Los animales y sus registros se guardan en esta finca.
             </p>
-            <div class="atajos-finca">
-                <button type="button" class="boton-accion" onclick="mostrarCrear()">
-                    Crear Animal
-                </button>
-                <button type="button" class="boton-accion" onclick="mostrarAnimales()">
-                    Mis Animales
-                </button>
-                <button type="button" class="boton-accion" onclick="mostrarGestacion()">
-                    Gestación
-                </button>
-                <button type="button" class="boton-accion" onclick="mostrarCelos()">
-                    Celos
-                </button>
-                <button type="button" class="boton-accion" onclick="mostrarPalpaciones()">
-                    Palpaciones
-                </button>
-                <button type="button" class="boton-accion" onclick="mostrarPartos()">
-                    Próximos Partos
-                </button>
-                <button type="button" class="boton-accion" onclick="mostrarVacunas()">
-                    Vacunas
-                </button>
-            </div>
         </div>
     `;
 }
