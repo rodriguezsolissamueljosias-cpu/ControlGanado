@@ -344,3 +344,29 @@ class PalpacionesAlertasTests(unittest.TestCase):
         self.assertEqual(respuesta_parto.status_code, 201)
         self.assertEqual(len(self.cliente.get("/partos").get_json()), 1)
         self.assertEqual(self.cliente.get("/partos/proximos").get_json(), [])
+
+    def test_parto_actualiza_cria_existente_con_raza_calificada(self):
+        self.agregar_animal("MADRE")
+        respuesta_cria = self.cliente.post("/animales", json={
+            "arete": "CRIA-1",
+            "raza": "Criolla",
+            "sexo": "Hembra",
+            "etapa": "Cría",
+            "finca_id": 1,
+        })
+        self.assertEqual(respuesta_cria.status_code, 200)
+
+        respuesta = self.cliente.post("/partos", json={
+            "arete": "MADRE",
+            "fecha_parto": date.today().isoformat(),
+            "sexo_cria": "Hembra",
+            "arete_cria": "CRIA-1",
+        })
+
+        self.assertEqual(respuesta.status_code, 201)
+        cria = next(
+            animal for animal in self.cliente.get("/animales").get_json()
+            if animal["arete"] == "CRIA-1"
+        )
+        self.assertEqual(cria["raza"], "Criolla")
+        self.assertEqual(cria["arete_madre"], "MADRE")

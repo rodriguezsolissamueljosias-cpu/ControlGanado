@@ -697,7 +697,7 @@ def listar_partos():
 
 @app.route("/partos", methods=["POST"])
 def registrar_parto():
-
+    conexion = None
     try:
         datos = request.get_json(silent=True) or {}
         arete = datos.get("arete")
@@ -725,13 +725,11 @@ def registrar_parto():
         ).fetchone()
 
         if animal is None:
-            conexion.close()
             return jsonify({
                 "ok": False,
                 "mensaje": "El animal seleccionado no existe"
             }), 400
         if animal[0] != "Ganado" or animal[1] != "Hembra":
-            conexion.close()
             return jsonify({
                 "ok": False,
                 "mensaje": "Solo las hembras incorporadas al ganado pueden registrar partos"
@@ -745,7 +743,6 @@ def registrar_parto():
             ).fetchone()
 
             if gestacion is None:
-                conexion.close()
                 return jsonify({
                     "ok": False,
                     "mensaje": "La gestación seleccionada no corresponde al animal"
@@ -774,7 +771,7 @@ def registrar_parto():
         if arete_cria:
             cursor.execute(
                 """
-                INSERT INTO animales (
+                INSERT INTO animales AS animal (
                     arete, raza, sexo, fecha_nacimiento,
                     observaciones, estado, color, arete_madre, arete_padre,
                     color_pelaje, etapa, finca_id
@@ -783,24 +780,24 @@ def registrar_parto():
                 ON CONFLICT(arete) DO UPDATE SET
                     raza = CASE
                         WHEN excluded.raza <> '' THEN excluded.raza
-                        ELSE raza
+                        ELSE animal.raza
                     END,
                     sexo = CASE
                         WHEN excluded.sexo <> '' THEN excluded.sexo
-                        ELSE sexo
+                        ELSE animal.sexo
                     END,
                     fecha_nacimiento = CASE
                         WHEN excluded.fecha_nacimiento <> '' THEN excluded.fecha_nacimiento
-                        ELSE fecha_nacimiento
+                        ELSE animal.fecha_nacimiento
                     END,
                     arete_madre = excluded.arete_madre,
                     arete_padre = CASE
                         WHEN excluded.arete_padre <> '' THEN excluded.arete_padre
-                        ELSE arete_padre
+                        ELSE animal.arete_padre
                     END,
                     color_pelaje = CASE
                         WHEN excluded.color_pelaje <> '' THEN excluded.color_pelaje
-                        ELSE color_pelaje
+                        ELSE animal.color_pelaje
                     END,
                     finca_id = excluded.finca_id
                 """,
@@ -824,7 +821,6 @@ def registrar_parto():
             )
 
         conexion.commit()
-        conexion.close()
 
         return jsonify({
             "ok": True,
@@ -832,10 +828,15 @@ def registrar_parto():
         }), 201
 
     except Exception as error:
+        if conexion is not None:
+            conexion.rollback()
         return jsonify({
             "ok": False,
             "mensaje": str(error)
         }), 500
+    finally:
+        if conexion is not None:
+            conexion.close()
 
 
 @app.route("/partos/<int:parto_id>", methods=["DELETE"])
