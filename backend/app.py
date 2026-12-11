@@ -1235,7 +1235,7 @@ def listar_alertas():
         LEFT JOIN palpaciones p ON p.arete = a.arete
         WHERE a.sexo = 'Hembra' AND a.etapa = 'Ganado'
           AND (CAST(? AS INTEGER) IS NULL OR a.finca_id = ?)
-        GROUP BY a.arete
+        GROUP BY a.arete, a.finca_id
     """, (finca_id, finca_id))
     for fila in cursor.fetchall():
         fecha_texto = fila["ultima_palpacion"]
