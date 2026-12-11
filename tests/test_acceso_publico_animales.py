@@ -134,6 +134,7 @@ class AccesoPublicoAnimalesTests(unittest.TestCase):
         invalida = self.cliente.get("/animales?finca_id=3")
         celos_uno = self.cliente.get("/celos?finca_id=1").get_json()
         celos_dos = self.cliente.get("/celos?finca_id=2").get_json()
+        alertas_inicio = self.cliente.get("/alertas").get_json()
         fincas = {
             finca_id: {
                 "gestaciones": self.cliente.get(
@@ -161,6 +162,10 @@ class AccesoPublicoAnimalesTests(unittest.TestCase):
         self.assertEqual(invalida.status_code, 400)
         self.assertEqual([celo["arete"] for celo in celos_uno], ["A-1"])
         self.assertEqual([celo["arete"] for celo in celos_dos], ["B-2"])
+        self.assertEqual(
+            {(alerta["arete"], alerta["finca_id"]) for alerta in alertas_inicio},
+            {("A-1", 1), ("B-2", 2)},
+        )
         for finca_id, arete in ((1, "A-1"), (2, "B-2")):
             self.assertEqual(
                 [item["arete"] for item in fincas[finca_id]["gestaciones"]],
@@ -186,6 +191,10 @@ class AccesoPublicoAnimalesTests(unittest.TestCase):
                 {item["arete"] for item in fincas[finca_id]["alertas"]},
                 {arete},
             )
+            self.assertTrue(all(
+                item["finca_id"] == finca_id
+                for item in fincas[finca_id]["alertas"]
+            ))
 
     def test_migra_los_animales_existentes_a_finca_uno(self):
         ruta_legacy = str(Path(self.directorio_temporal.name) / "legacy.db")

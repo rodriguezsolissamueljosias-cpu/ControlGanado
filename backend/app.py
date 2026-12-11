@@ -1150,7 +1150,7 @@ def listar_alertas():
     alertas = []
 
     cursor.execute("""
-        SELECT c.arete, c.fecha_celo
+        SELECT c.arete, c.fecha_celo, a.finca_id
         FROM celos c
         LEFT JOIN animales a ON a.arete = c.arete
         WHERE (CAST(? AS INTEGER) IS NULL OR a.finca_id = ?)
@@ -1159,9 +1159,12 @@ def listar_alertas():
     ultimo_celo_por_animal = {}
     for fila in cursor.fetchall():
         if fila["arete"] not in ultimo_celo_por_animal:
-            ultimo_celo_por_animal[fila["arete"]] = fila["fecha_celo"]
+            ultimo_celo_por_animal[fila["arete"]] = (
+                fila["fecha_celo"],
+                fila["finca_id"]
+            )
 
-    for arete, fecha_texto in ultimo_celo_por_animal.items():
+    for arete, (fecha_texto, finca_id_animal) in ultimo_celo_por_animal.items():
         try:
             fecha = date.fromisoformat(fecha_texto)
             inicio = fecha + timedelta(days=18)
@@ -1175,13 +1178,14 @@ def listar_alertas():
             alertas.append({
                 "tipo": "celo",
                 "arete": arete,
+                "finca_id": finca_id_animal,
                 "fecha": objetivo.isoformat(),
                 "dias": dias,
                 "mensaje": "Celo probable" if dias >= 0 else "Celo vencido"
             })
 
     cursor.execute("""
-        SELECT g.arete, g.fecha_probable_parto, g.estado
+        SELECT g.arete, g.fecha_probable_parto, g.estado, a.finca_id
         FROM gestaciones g
         LEFT JOIN animales a ON a.arete = g.arete
         WHERE g.estado != 'Finalizada'
@@ -1202,6 +1206,7 @@ def listar_alertas():
             alertas.append({
                 "tipo": "secado",
                 "arete": fila["arete"],
+                "finca_id": fila["finca_id"],
                 "fecha": fecha_secado.isoformat(),
                 "dias": dias_para_secado,
                 "mensaje": (
@@ -1218,13 +1223,14 @@ def listar_alertas():
             alertas.append({
                 "tipo": "parto",
                 "arete": fila["arete"],
+                "finca_id": fila["finca_id"],
                 "fecha": fila["fecha_probable_parto"],
                 "dias": dias,
                 "mensaje": "Parto próximo" if dias >= 0 else "Parto atrasado"
             })
 
     cursor.execute("""
-        SELECT a.arete, MAX(p.fecha) AS ultima_palpacion
+        SELECT a.arete, a.finca_id, MAX(p.fecha) AS ultima_palpacion
         FROM animales a
         LEFT JOIN palpaciones p ON p.arete = a.arete
         WHERE a.sexo = 'Hembra' AND a.etapa = 'Ganado'
@@ -1237,6 +1243,7 @@ def listar_alertas():
             alertas.append({
                 "tipo": "palpacion",
                 "arete": fila["arete"],
+                "finca_id": fila["finca_id"],
                 "fecha": "",
                 "dias": 0,
                 "dias_transcurridos": None,
@@ -1259,6 +1266,7 @@ def listar_alertas():
             alertas.append({
                 "tipo": "palpacion",
                 "arete": fila["arete"],
+                "finca_id": fila["finca_id"],
                 "fecha": fecha.isoformat(),
                 "dias": dias_hasta_siguiente,
                 "dias_transcurridos": dias_transcurridos,

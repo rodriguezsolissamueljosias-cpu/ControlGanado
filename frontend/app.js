@@ -346,9 +346,12 @@ async function cargarAlertasInicio() {
     }
     contenedor.innerHTML = alertas.length
         ? `<div class="tabla-responsive"><table class="tabla">
-            <thead><tr><th>Tipo</th><th>Arete</th><th>Fecha / referencia</th><th>Aviso</th><th>Días</th></tr></thead>
+            <thead><tr><th>Finca</th><th>Tipo</th><th>Arete</th><th>Fecha / referencia</th><th>Aviso</th><th>Días</th></tr></thead>
             <tbody>${alertas.map(a => `
                 <tr>
+                    <td>${a.finca_id === 1 || a.finca_id === 2
+                        ? `Finca ${a.finca_id}`
+                        : "Sin finca"}</td>
                     <td>${a.tipo === "celo"
                         ? "Celo"
                         : a.tipo === "parto"
