@@ -144,7 +144,9 @@ def _crear_base_sqlite():
 
         color TEXT,
 
-        etapa TEXT NOT NULL DEFAULT 'Ganado'
+        etapa TEXT NOT NULL DEFAULT 'Ganado',
+
+        finca_id INTEGER NOT NULL DEFAULT 1
 
     )
     """)
@@ -286,6 +288,14 @@ def _crear_base_sqlite():
             )
         """)
 
+    existe_finca = cursor.execute(
+        "SELECT 1 FROM pragma_table_info('animales') WHERE name = 'finca_id'"
+    ).fetchone()
+    if existe_finca is None:
+        cursor.execute(
+            "ALTER TABLE animales ADD COLUMN finca_id INTEGER NOT NULL DEFAULT 1"
+        )
+
     conexion.commit()
 
     conexion.close()
@@ -305,7 +315,8 @@ def _crear_base_postgres():
             observaciones TEXT,
             estado TEXT,
             color TEXT,
-            etapa TEXT NOT NULL DEFAULT 'Ganado'
+            etapa TEXT NOT NULL DEFAULT 'Ganado',
+            finca_id INTEGER NOT NULL DEFAULT 1
         )
     """)
     cursor.execute("""
@@ -406,6 +417,19 @@ def _crear_base_postgres():
                 SELECT arete FROM partos
             )
         """)
+
+    existe_finca = cursor.execute("""
+        SELECT 1
+        FROM information_schema.columns
+        WHERE table_schema = current_schema()
+          AND table_name = 'animales'
+          AND column_name = 'finca_id'
+    """).fetchone()
+    if existe_finca is None:
+        cursor.execute(
+            "ALTER TABLE animales "
+            "ADD COLUMN finca_id INTEGER NOT NULL DEFAULT 1"
+        )
 
     conexion.commit()
     conexion.close()

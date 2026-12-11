@@ -1,6 +1,8 @@
+import sqlite3
 import os
 import tempfile
 import unittest
+from datetime import date
 from pathlib import Path
 from unittest.mock import patch
 
@@ -44,6 +46,182 @@ class AccesoPublicoAnimalesTests(unittest.TestCase):
         animales = self.cliente.get("/animales")
         self.assertEqual(animales.status_code, 200)
         self.assertEqual(animales.get_json()[0]["arete"], "A-1")
+        self.assertEqual(animales.get_json()[0]["finca_id"], 1)
+
+    def test_separa_animales_por_finca_y_permite_trasladarlos(self):
+        for arete, finca_id in (("A-1", 1), ("B-2", 2)):
+            respuesta = self.cliente.post("/animales", json={
+                "arete": arete,
+                "sexo": "Hembra",
+                "finca_id": finca_id,
+            })
+            self.assertEqual(respuesta.status_code, 200)
+
+        finca_uno = self.cliente.get("/animales?finca_id=1").get_json()
+        finca_dos = self.cliente.get("/animales?finca_id=2").get_json()
+        self.assertEqual([animal["arete"] for animal in finca_uno], ["A-1"])
+        self.assertEqual([animal["arete"] for animal in finca_dos], ["B-2"])
+
+        traslado = self.cliente.patch(
+            "/animales/A-1/finca",
+            json={"finca_id": 2},
+        )
+        self.assertEqual(traslado.status_code, 200)
+        self.assertEqual(self.cliente.get("/animales?finca_id=1").get_json(), [])
+        self.assertEqual(
+            {animal["arete"] for animal in self.cliente.get(
+                "/animales?finca_id=2"
+            ).get_json()},
+            {"A-1", "B-2"},
+        )
+
+    def test_rechaza_finca_invalida_y_filtra_historial_por_finca(self):
+        self.cliente.post("/animales", json={
+            "arete": "A-1",
+            "sexo": "Hembra",
+            "finca_id": 1,
+        })
+        self.cliente.post("/animales", json={
+            "arete": "B-2",
+            "sexo": "Hembra",
+            "finca_id": 2,
+        })
+        for arete in ("A-1", "B-2"):
+            self.cliente.post("/celos", json={
+                "arete": arete,
+                "fecha_celo": date.today().isoformat(),
+            })
+        conexion = sqlite3.connect(self.ruta_db)
+        try:
+            for arete in ("A-1", "B-2"):
+                conexion.execute(
+                    """
+                    INSERT INTO gestaciones (
+                        arete, fecha_monta, fecha_probable_parto, estado
+                    )
+                    VALUES (?, ?, ?, 'Activa')
+                    """,
+                    (
+                        arete,
+                        date.today().isoformat(),
+                        date.today().isoformat(),
+                    ),
+                )
+                conexion.execute(
+                    "INSERT INTO partos (arete, fecha_parto) VALUES (?, ?)",
+                    (arete, date.today().isoformat()),
+                )
+                conexion.execute(
+                    """
+                    INSERT INTO palpaciones (arete, fecha, resultado)
+                    VALUES (?, ?, 'Vacía')
+                    """,
+                    (arete, date.today().isoformat()),
+                )
+                conexion.execute(
+                    """
+                    INSERT INTO vacunas (
+                        arete, vacuna, fecha_aplicacion
+                    )
+                    VALUES (?, 'Prueba', ?)
+                    """,
+                    (arete, date.today().isoformat()),
+                )
+            conexion.commit()
+        finally:
+            conexion.close()
+
+        invalida = self.cliente.get("/animales?finca_id=3")
+        celos_uno = self.cliente.get("/celos?finca_id=1").get_json()
+        celos_dos = self.cliente.get("/celos?finca_id=2").get_json()
+        fincas = {
+            finca_id: {
+                "gestaciones": self.cliente.get(
+                    f"/gestaciones?finca_id={finca_id}"
+                ).get_json(),
+                "partos_proximos": self.cliente.get(
+                    f"/partos/proximos?finca_id={finca_id}"
+                ).get_json(),
+                "partos": self.cliente.get(
+                    f"/partos?finca_id={finca_id}"
+                ).get_json(),
+                "palpaciones": self.cliente.get(
+                    f"/palpaciones?finca_id={finca_id}"
+                ).get_json(),
+                "vacunas": self.cliente.get(
+                    f"/vacunas?finca_id={finca_id}"
+                ).get_json(),
+                "alertas": self.cliente.get(
+                    f"/alertas?finca_id={finca_id}"
+                ).get_json(),
+            }
+            for finca_id in (1, 2)
+        }
+
+        self.assertEqual(invalida.status_code, 400)
+        self.assertEqual([celo["arete"] for celo in celos_uno], ["A-1"])
+        self.assertEqual([celo["arete"] for celo in celos_dos], ["B-2"])
+        for finca_id, arete in ((1, "A-1"), (2, "B-2")):
+            self.assertEqual(
+                [item["arete"] for item in fincas[finca_id]["gestaciones"]],
+                [arete],
+            )
+            self.assertEqual(
+                [item["arete"] for item in fincas[finca_id]["partos_proximos"]],
+                [arete],
+            )
+            self.assertEqual(
+                [item["arete"] for item in fincas[finca_id]["partos"]],
+                [arete],
+            )
+            self.assertEqual(
+                [item["arete"] for item in fincas[finca_id]["palpaciones"]],
+                [arete],
+            )
+            self.assertEqual(
+                [item["arete"] for item in fincas[finca_id]["vacunas"]],
+                [arete],
+            )
+            self.assertEqual(
+                {item["arete"] for item in fincas[finca_id]["alertas"]},
+                {arete},
+            )
+
+    def test_migra_los_animales_existentes_a_finca_uno(self):
+        ruta_legacy = str(Path(self.directorio_temporal.name) / "legacy.db")
+        conexion = sqlite3.connect(ruta_legacy)
+        try:
+            conexion.execute("""
+                CREATE TABLE animales (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    arete TEXT UNIQUE NOT NULL,
+                    raza TEXT,
+                    sexo TEXT,
+                    fecha_nacimiento TEXT,
+                    observaciones TEXT,
+                    estado TEXT,
+                    color TEXT,
+                    etapa TEXT NOT NULL DEFAULT 'Ganado'
+                )
+            """)
+            conexion.execute(
+                "INSERT INTO animales (arete) VALUES ('LEGACY-1')"
+            )
+            conexion.commit()
+        finally:
+            conexion.close()
+
+        with patch.object(database, "DB_PATH", ruta_legacy):
+            database._crear_base_sqlite()
+
+        conexion = sqlite3.connect(ruta_legacy)
+        try:
+            finca_id = conexion.execute(
+                "SELECT finca_id FROM animales WHERE arete = 'LEGACY-1'"
+            ).fetchone()[0]
+        finally:
+            conexion.close()
+        self.assertEqual(finca_id, 1)
 
     def test_rechaza_arete_vacio_y_json_invalido(self):
         sin_arete = self.cliente.post("/animales", json={"arete": "  "})

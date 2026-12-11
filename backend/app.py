@@ -41,6 +41,15 @@ def _meses_completos(fecha_inicio, fecha_fin):
     return meses
 
 
+def _finca_id_consultada():
+    valor = request.args.get("finca_id")
+    if valor is None:
+        return None
+    if valor not in ("1", "2"):
+        return False
+    return int(valor)
+
+
 ALLOWED_FRONTEND_ORIGINS = tuple(
     origin.strip().rstrip("/")
     for origin in os.environ.get(
@@ -122,6 +131,12 @@ def servir_interfaz(archivo):
 
 @app.route("/animales", methods=["GET"])
 def listar_animales():
+    finca_id = _finca_id_consultada()
+    if finca_id is False:
+        return jsonify({
+            "ok": False,
+            "mensaje": "La finca solicitada no es válida"
+        }), 400
 
     conexion = conectar_base_datos(DB_PATH)
 
@@ -130,8 +145,9 @@ def listar_animales():
     cursor.execute("""
         SELECT *
         FROM animales
+        WHERE (CAST(? AS INTEGER) IS NULL OR finca_id = ?)
         ORDER BY id DESC
-    """)
+    """, (finca_id, finca_id))
 
     animales = [
         dict(fila)
@@ -168,6 +184,17 @@ def crear_animal():
                 "mensaje": "La etapa del animal no es válida"
             }), 400
 
+        finca_id = datos.get("finca_id", 1)
+        if (
+            not isinstance(finca_id, int)
+            or isinstance(finca_id, bool)
+            or finca_id not in (1, 2)
+        ):
+            return jsonify({
+                "ok": False,
+                "mensaje": "La finca del animal no es válida"
+            }), 400
+
         conexion = conectar_base_datos(DB_PATH)
 
         cursor = conexion.cursor()
@@ -184,9 +211,10 @@ def crear_animal():
             arete_madre,
             arete_padre,
             color_pelaje,
-            etapa
+            etapa,
+            finca_id
         )
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         """, (
 
             arete.strip(),
@@ -199,7 +227,8 @@ def crear_animal():
             datos.get("arete_madre", ""),
             datos.get("arete_padre", ""),
             datos.get("color_pelaje", ""),
-            etapa
+            etapa,
+            finca_id
 
         ))
 
@@ -226,6 +255,45 @@ def crear_animal():
     finally:
         if conexion is not None:
             conexion.close()
+
+
+@app.route("/animales/<arete>/finca", methods=["PATCH"])
+def cambiar_finca_animal(arete):
+    datos = request.get_json(silent=True)
+    if not isinstance(datos, dict):
+        return jsonify({
+            "ok": False,
+            "mensaje": "Envía la finca de destino en formato JSON"
+        }), 400
+    finca_id = datos.get("finca_id")
+    if (
+        not isinstance(finca_id, int)
+        or isinstance(finca_id, bool)
+        or finca_id not in (1, 2)
+    ):
+        return jsonify({
+            "ok": False,
+            "mensaje": "La finca de destino no es válida"
+        }), 400
+
+    conexion = conectar_base_datos(DB_PATH)
+    cursor = conexion.cursor()
+    cursor.execute(
+        "UPDATE animales SET finca_id = ? WHERE arete = ?",
+        (finca_id, arete)
+    )
+    actualizados = cursor.rowcount
+    conexion.commit()
+    conexion.close()
+    if actualizados == 0:
+        return jsonify({
+            "ok": False,
+            "mensaje": "Animal no encontrado"
+        }), 404
+    return jsonify({
+        "ok": True,
+        "mensaje": "Animal trasladado a la finca seleccionada"
+    })
 
 
 @app.route("/animales/<arete>/etapa", methods=["PATCH"])
@@ -391,6 +459,12 @@ def obtener_genealogia(arete):
 
 @app.route("/gestaciones", methods=["GET"])
 def listar_gestaciones():
+    finca_id = _finca_id_consultada()
+    if finca_id is False:
+        return jsonify({
+            "ok": False,
+            "mensaje": "La finca solicitada no es válida"
+        }), 400
 
     conexion = conectar_base_datos(DB_PATH)
 
@@ -399,8 +473,9 @@ def listar_gestaciones():
         SELECT g.*, a.raza
         FROM gestaciones g
         LEFT JOIN animales a ON a.arete = g.arete
+        WHERE (CAST(? AS INTEGER) IS NULL OR a.finca_id = ?)
         ORDER BY g.fecha_probable_parto ASC
-    """)
+    """, (finca_id, finca_id))
 
     gestaciones = [dict(fila) for fila in cursor.fetchall()]
     conexion.close()
@@ -552,6 +627,12 @@ def eliminar_gestacion(gestacion_id):
 
 @app.route("/partos/proximos", methods=["GET"])
 def listar_proximos_partos():
+    finca_id = _finca_id_consultada()
+    if finca_id is False:
+        return jsonify({
+            "ok": False,
+            "mensaje": "La finca solicitada no es válida"
+        }), 400
 
     conexion = conectar_base_datos(DB_PATH)
     cursor = conexion.cursor()
@@ -565,9 +646,11 @@ def listar_proximos_partos():
             g.estado,
             g.observaciones
         FROM gestaciones g
+        LEFT JOIN animales a ON a.arete = g.arete
         WHERE g.estado != 'Finalizada'
+          AND (CAST(? AS INTEGER) IS NULL OR a.finca_id = ?)
         ORDER BY g.fecha_probable_parto ASC
-    """)
+    """, (finca_id, finca_id))
 
     hoy = date.today()
     proximos = []
@@ -584,6 +667,12 @@ def listar_proximos_partos():
 
 @app.route("/partos", methods=["GET"])
 def listar_partos():
+    finca_id = _finca_id_consultada()
+    if finca_id is False:
+        return jsonify({
+            "ok": False,
+            "mensaje": "La finca solicitada no es válida"
+        }), 400
 
     conexion = conectar_base_datos(DB_PATH)
     cursor = conexion.cursor()
@@ -591,8 +680,14 @@ def listar_partos():
     cursor.execute("""
         SELECT *
         FROM partos
+        WHERE (CAST(? AS INTEGER) IS NULL OR EXISTS (
+            SELECT 1
+            FROM animales a
+            WHERE a.arete = partos.arete
+              AND a.finca_id = ?
+        ))
         ORDER BY fecha_parto DESC
-    """)
+    """, (finca_id, finca_id))
 
     partos = [dict(fila) for fila in cursor.fetchall()]
     conexion.close()
@@ -625,7 +720,7 @@ def registrar_parto():
         cursor = conexion.cursor()
 
         animal = cursor.execute(
-            "SELECT etapa, sexo FROM animales WHERE arete = ?",
+            "SELECT etapa, sexo, finca_id FROM animales WHERE arete = ?",
             (arete,)
         ).fetchone()
 
@@ -682,9 +777,9 @@ def registrar_parto():
                 INSERT INTO animales (
                     arete, raza, sexo, fecha_nacimiento,
                     observaciones, estado, color, arete_madre, arete_padre,
-                    color_pelaje, etapa
+                    color_pelaje, etapa, finca_id
                 )
-                VALUES (?, ?, ?, ?, ?, 'Activo', 'blanco', ?, ?, ?, 'Cría')
+                VALUES (?, ?, ?, ?, ?, 'Activo', 'blanco', ?, ?, ?, 'Cría', ?)
                 ON CONFLICT(arete) DO UPDATE SET
                     raza = CASE
                         WHEN excluded.raza <> '' THEN excluded.raza
@@ -706,7 +801,8 @@ def registrar_parto():
                     color_pelaje = CASE
                         WHEN excluded.color_pelaje <> '' THEN excluded.color_pelaje
                         ELSE color_pelaje
-                    END
+                    END,
+                    finca_id = excluded.finca_id
                 """,
                 (
                     arete_cria,
@@ -716,7 +812,8 @@ def registrar_parto():
                     "Cría registrada automáticamente",
                     arete,
                     (datos.get("arete_padre_cria") or "").strip(),
-                    (datos.get("color_pelaje_cria") or "").strip()
+                    (datos.get("color_pelaje_cria") or "").strip(),
+                    animal[2]
                 )
             )
 
@@ -768,14 +865,22 @@ def eliminar_parto(parto_id):
 
 @app.route("/celos", methods=["GET"])
 def listar_celos():
+    finca_id = _finca_id_consultada()
+    if finca_id is False:
+        return jsonify({
+            "ok": False,
+            "mensaje": "La finca solicitada no es válida"
+        }), 400
+
     conexion = conectar_base_datos(DB_PATH)
     cursor = conexion.cursor()
     cursor.execute("""
         SELECT c.*, a.raza
         FROM celos c
         LEFT JOIN animales a ON a.arete = c.arete
+        WHERE (CAST(? AS INTEGER) IS NULL OR a.finca_id = ?)
         ORDER BY c.fecha_celo DESC
-    """)
+    """, (finca_id, finca_id))
     celos = [dict(fila) for fila in cursor.fetchall()]
     conexion.close()
 
@@ -868,13 +973,21 @@ def eliminar_celo(celo_id):
 
 @app.route("/palpaciones", methods=["GET"])
 def listar_palpaciones():
+    finca_id = _finca_id_consultada()
+    if finca_id is False:
+        return jsonify({
+            "ok": False,
+            "mensaje": "La finca solicitada no es válida"
+        }), 400
+
     conexion = conectar_base_datos(DB_PATH)
     filas = conexion.execute("""
         SELECT p.*, a.sexo, a.etapa
         FROM palpaciones p
         JOIN animales a ON a.arete = p.arete
+        WHERE (CAST(? AS INTEGER) IS NULL OR a.finca_id = ?)
         ORDER BY p.fecha DESC, p.id DESC
-    """).fetchall()
+    """, (finca_id, finca_id)).fetchall()
     conexion.close()
     return jsonify([dict(fila) for fila in filas])
 
@@ -1024,16 +1137,25 @@ def registrar_palpacion():
 
 @app.route("/alertas", methods=["GET"])
 def listar_alertas():
+    finca_id = _finca_id_consultada()
+    if finca_id is False:
+        return jsonify({
+            "ok": False,
+            "mensaje": "La finca solicitada no es válida"
+        }), 400
+
     conexion = conectar_base_datos(DB_PATH)
     cursor = conexion.cursor()
     hoy = date.today()
     alertas = []
 
     cursor.execute("""
-        SELECT arete, fecha_celo
-        FROM celos
+        SELECT c.arete, c.fecha_celo
+        FROM celos c
+        LEFT JOIN animales a ON a.arete = c.arete
+        WHERE (CAST(? AS INTEGER) IS NULL OR a.finca_id = ?)
         ORDER BY fecha_celo DESC
-    """)
+    """, (finca_id, finca_id))
     ultimo_celo_por_animal = {}
     for fila in cursor.fetchall():
         if fila["arete"] not in ultimo_celo_por_animal:
@@ -1059,10 +1181,12 @@ def listar_alertas():
             })
 
     cursor.execute("""
-        SELECT arete, fecha_probable_parto, estado
-        FROM gestaciones
-        WHERE estado != 'Finalizada'
-    """)
+        SELECT g.arete, g.fecha_probable_parto, g.estado
+        FROM gestaciones g
+        LEFT JOIN animales a ON a.arete = g.arete
+        WHERE g.estado != 'Finalizada'
+          AND (CAST(? AS INTEGER) IS NULL OR a.finca_id = ?)
+    """, (finca_id, finca_id))
     for fila in cursor.fetchall():
         try:
             fecha = date.fromisoformat(fila["fecha_probable_parto"])
@@ -1104,8 +1228,9 @@ def listar_alertas():
         FROM animales a
         LEFT JOIN palpaciones p ON p.arete = a.arete
         WHERE a.sexo = 'Hembra' AND a.etapa = 'Ganado'
+          AND (CAST(? AS INTEGER) IS NULL OR a.finca_id = ?)
         GROUP BY a.arete
-    """)
+    """, (finca_id, finca_id))
     for fila in cursor.fetchall():
         fecha_texto = fila["ultima_palpacion"]
         if not fecha_texto:
@@ -1151,9 +1276,22 @@ def listar_alertas():
 
 @app.route("/vacunas", methods=["GET"])
 def listar_vacunas():
+    finca_id = _finca_id_consultada()
+    if finca_id is False:
+        return jsonify({
+            "ok": False,
+            "mensaje": "La finca solicitada no es válida"
+        }), 400
+
     conexion = conectar_base_datos(DB_PATH)
     cursor = conexion.cursor()
-    cursor.execute("SELECT * FROM vacunas ORDER BY fecha_aplicacion DESC")
+    cursor.execute("""
+        SELECT v.*
+        FROM vacunas v
+        LEFT JOIN animales a ON a.arete = v.arete
+        WHERE (CAST(? AS INTEGER) IS NULL OR a.finca_id = ?)
+        ORDER BY v.fecha_aplicacion DESC
+    """, (finca_id, finca_id))
     vacunas = [dict(fila) for fila in cursor.fetchall()]
     conexion.close()
     return jsonify(vacunas)

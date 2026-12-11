@@ -32,6 +32,21 @@ body {
     border-top: 1px solid rgba(255,255,255,.2);
 }
 
+.nav-finca {
+    display: flex;
+    flex-direction: column;
+}
+
+.nav-finca[hidden] {
+    display: none;
+}
+
+.nombre-finca-activa {
+    margin: 4px 0 14px;
+    text-align: center;
+    font-weight: 700;
+}
+
 .sidebar button {
     width: 100%;
     padding: 14px;
@@ -201,6 +216,33 @@ textarea {
     font-weight: 600;
 }
 
+.selector-fincas,
+.atajos-finca {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 12px;
+}
+
+.boton-finca {
+    flex: 1 1 180px;
+    min-height: 64px;
+    border: 0;
+    border-radius: 14px;
+    background: #2e7d32;
+    color: white;
+    font-size: 1.1rem;
+    font-weight: 700;
+    cursor: pointer;
+}
+
+.boton-finca:hover {
+    background: #1b5e20;
+}
+
+.atajos-finca .boton-accion {
+    min-height: 48px;
+}
+
 .aretes {
     display: flex;
     flex-wrap: wrap;
@@ -356,6 +398,17 @@ textarea {
         padding: max(12px, env(safe-area-inset-top)) 12px 12px;
         overflow-x: auto;
         white-space: nowrap;
+    }
+
+    .nav-finca {
+        flex-direction: row;
+        align-items: center;
+        gap: 8px;
+    }
+
+    .nombre-finca-activa {
+        flex: 0 0 auto;
+        margin: 0 6px;
     }
 
     .sidebar h2 {

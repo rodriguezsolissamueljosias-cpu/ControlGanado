@@ -66,6 +66,15 @@ conectada. La aplicación no tiene inicio de sesión ni restricciones por IP:
 cualquiera con el enlace puede consultar, agregar, modificar y borrar
 registros. No guardes datos sensibles.
 
+## Manejo de dos fincas
+
+El inicio muestra los totales y alertas combinados de las dos fincas. Al elegir
+**Finca 1** o **Finca 2**, los animales y sus registros reproductivos y
+sanitarios se muestran por separado. Desde la ficha de cada animal se puede
+trasladar a la otra finca; sus registros existentes se mantienen asociados.
+Las crías registradas desde un parto heredan la finca de su madre. Los animales
+que ya estaban guardados antes de esta actualización quedan asignados a Finca 1.
+
 ## Seguimiento de gestaciones
 
 **Próximos Partos** muestra las gestaciones que no se han finalizado, incluso

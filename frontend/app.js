@@ -20,6 +20,8 @@ let alertas = [];
 
 let errorAlertas = "";
 
+let fincaActual = null;
+
 function etapaAnimal(animal) {
     return animal.etapa || "Ganado";
 }
@@ -35,6 +37,30 @@ function animalesEnFinca() {
 const API_BASE_URL = (
     window.CONTROL_GANADO_API_URL || "http://127.0.0.1:5000"
 ).replace(/\/+$/, "");
+
+function urlApi(ruta) {
+    const finca = fincaActual === null
+        ? ""
+        : `?finca_id=${fincaActual}`;
+    return `${API_BASE_URL}/${ruta}${finca}`;
+}
+
+function actualizarNavegacionFinca() {
+    const navegacion = document.getElementById("navFinca");
+    const botonInicio = document.getElementById("navInicio");
+    const nombreFinca = document.getElementById("nombreFincaActiva");
+    if (navegacion) navegacion.hidden = fincaActual === null;
+    if (nombreFinca) {
+        nombreFinca.textContent = fincaActual === null
+            ? ""
+            : `Administrando Finca ${fincaActual}`;
+    }
+    if (botonInicio) {
+        botonInicio.textContent = fincaActual === null
+            ? "Inicio"
+            : "Volver al inicio";
+    }
+}
 
 const colores = [
     "rojo",
@@ -92,7 +118,7 @@ async function cargarAnimales() {
 
         const respuesta =
             await fetch(
-                `${API_BASE_URL}/animales`
+                urlApi("animales")
             );
 
         if (!respuesta.ok) {
@@ -117,7 +143,7 @@ async function cargarAnimales() {
 
 async function cargarGestaciones() {
     try {
-        const respuesta = await fetch(`${API_BASE_URL}/gestaciones`);
+        const respuesta = await fetch(urlApi("gestaciones"));
         if (!respuesta.ok) {
             throw new Error(`Error HTTP ${respuesta.status}`);
         }
@@ -137,8 +163,8 @@ async function cargarGestaciones() {
 async function cargarPartos() {
     try {
         const [proximosRespuesta, partosRespuesta] = await Promise.all([
-            fetch(`${API_BASE_URL}/partos/proximos`),
-            fetch(`${API_BASE_URL}/partos`)
+            fetch(urlApi("partos/proximos")),
+            fetch(urlApi("partos"))
         ]);
         if (!proximosRespuesta.ok || !partosRespuesta.ok) {
             throw new Error(
@@ -165,7 +191,7 @@ async function cargarPartos() {
 
 async function cargarVacunas() {
     try {
-        const respuesta = await fetch(`${API_BASE_URL}/vacunas`);
+        const respuesta = await fetch(urlApi("vacunas"));
         vacunas = await respuesta.json();
     } catch (error) {
         console.error(error);
@@ -174,7 +200,7 @@ async function cargarVacunas() {
 
 async function cargarCelos() {
     try {
-        const respuesta = await fetch(`${API_BASE_URL}/celos`);
+        const respuesta = await fetch(urlApi("celos"));
         celos = await respuesta.json();
     } catch (error) {
         console.error(error);
@@ -183,7 +209,7 @@ async function cargarCelos() {
 
 async function cargarAlertas() {
     try {
-        const respuesta = await fetch(`${API_BASE_URL}/alertas`);
+        const respuesta = await fetch(urlApi("alertas"));
         if (!respuesta.ok) {
             throw new Error(`Error HTTP ${respuesta.status}`);
         }
@@ -202,6 +228,7 @@ async function cargarAlertas() {
 }
 
 function mostrarInicio() {
+    actualizarNavegacionFinca();
     document.getElementById("contenido").innerHTML = `
 
     <div class="card">
@@ -239,6 +266,17 @@ function mostrarInicio() {
 
         <br>
 
+        <div class="selector-fincas" aria-label="Seleccionar finca">
+            <button type="button" class="boton-finca" onclick="seleccionarFinca(1)">
+                Finca 1
+            </button>
+            <button type="button" class="boton-finca" onclick="seleccionarFinca(2)">
+                Finca 2
+            </button>
+        </div>
+
+        <br>
+
         <div class="card">
             <h2>Alertas reproductivas y palpaciones</h2>
             <div id="listaAlertasInicio"></div>
@@ -249,6 +287,71 @@ function mostrarInicio() {
     `;
     cargarAlertasInicio();
 
+}
+
+async function seleccionarFinca(fincaId) {
+    fincaActual = fincaId;
+    actualizarNavegacionFinca();
+    await Promise.all([
+        cargarAnimales(),
+        cargarGestaciones(),
+        cargarPartos(),
+        cargarVacunas(),
+        cargarCelos(),
+        cargarPalpaciones(),
+        cargarAlertas()
+    ]);
+    mostrarPanelFinca();
+}
+
+async function volverInicio() {
+    fincaActual = null;
+    actualizarNavegacionFinca();
+    await Promise.all([
+        cargarAnimales(),
+        cargarGestaciones(),
+        cargarPartos(),
+        cargarVacunas(),
+        cargarCelos(),
+        cargarPalpaciones(),
+        cargarAlertas()
+    ]);
+    mostrarInicio();
+}
+
+function mostrarPanelFinca() {
+    const nombreFinca = fincaActual === 1 ? "Finca 1" : "Finca 2";
+    document.getElementById("contenido").innerHTML = `
+        <div class="card">
+            <h1>${nombreFinca}</h1>
+            <p class="texto-ayuda">
+                Los animales y sus registros se guardan en esta finca.
+            </p>
+            <div class="atajos-finca">
+                <button type="button" class="boton-accion" onclick="mostrarCrear()">
+                    Crear Animal
+                </button>
+                <button type="button" class="boton-accion" onclick="mostrarAnimales()">
+                    Mis Animales
+                </button>
+                <button type="button" class="boton-accion" onclick="mostrarGestacion()">
+                    Gestación
+                </button>
+                <button type="button" class="boton-accion" onclick="mostrarCelos()">
+                    Celos
+                </button>
+                <button type="button" class="boton-accion" onclick="mostrarPalpaciones()">
+                    Palpaciones
+                </button>
+                <button type="button" class="boton-accion" onclick="mostrarPartos()">
+                    Próximos Partos
+                </button>
+                <button type="button" class="boton-accion" onclick="mostrarVacunas()">
+                    Vacunas
+                </button>
+            </div>
+        </div>
+    `;
 }
 
 async function cargarAlertasInicio() {
@@ -442,6 +545,8 @@ async function guardarAnimal() {
             document.getElementById("aretePadre").value.trim()
         ) ? "Cría" : "Ganado",
 
+        finca_id: fincaActual,
+
         color:
             colorAleatorio()
 
@@ -451,7 +556,7 @@ async function guardarAnimal() {
     boton.textContent = "Guardando...";
 
     try {
-        const respuesta = await fetch(`${API_BASE_URL}/animales`, {
+        const respuesta = await fetch(urlApi("animales"), {
             method: "POST",
             headers: {
                 "Content-Type": "application/json"
@@ -642,6 +747,10 @@ function verDetalleCria(arete) {
             ${etapaAnimal(cria) === "Cría" ? `
                 <div class="acciones-cria">
                     <button type="button" class="boton-accion"
+                            onclick="trasladarAnimal('${escaparHTML(cria.arete)}', ${fincaActual === 1 ? 2 : 1})">
+                        Pasar a Finca ${fincaActual === 1 ? 2 : 1}
+                    </button>
+                    <button type="button" class="boton-accion"
                             onclick="cambiarEtapaAnimal('${escaparHTML(cria.arete)}', 'Ganado')">
                         Incorporar a Mis Animales
                     </button>
@@ -664,7 +773,7 @@ function verDetalleCria(arete) {
 
 async function eliminarCria(arete) {
     const respuesta = await fetch(
-        `${API_BASE_URL}/animales/${encodeURIComponent(arete)}/cria`,
+        urlApi(`animales/${encodeURIComponent(arete)}/cria`),
         { method: "DELETE" }
     );
     const resultado = await respuesta.json();
@@ -679,7 +788,7 @@ async function eliminarCria(arete) {
 
 async function cambiarEtapaAnimal(arete, etapa) {
     const respuesta = await fetch(
-        `${API_BASE_URL}/animales/${encodeURIComponent(arete)}/etapa`,
+        urlApi(`animales/${encodeURIComponent(arete)}/etapa`),
         {
             method: "PATCH",
             headers: { "Content-Type": "application/json" },
@@ -745,7 +854,7 @@ async function verAnimal(arete) {
     let genealogia = null;
     try {
         const respuesta = await fetch(
-            `${API_BASE_URL}/animales/${arete}/genealogia`
+            urlApi(`animales/${encodeURIComponent(arete)}/genealogia`)
         );
         genealogia = await respuesta.json();
     } catch (error) {
@@ -796,6 +905,14 @@ async function verAnimal(arete) {
         </button>
 
         <button
+            class="boton-accion"
+            onclick="trasladarAnimal('${escaparHTML(animal.arete)}', ${fincaActual === 1 ? 2 : 1})">
+
+            Pasar a Finca ${fincaActual === 1 ? 2 : 1}
+
+        </button>
+
+        <button
             onclick="eliminarAnimal('${animal.arete}')"
             style="background:#d32f2f;color:white;margin-left:10px;">
 
@@ -809,9 +926,51 @@ async function verAnimal(arete) {
 
 }
 
+async function trasladarAnimal(arete, fincaDestino) {
+    const esCria = animales.some(
+        animal => animal.arete === arete && etapaAnimal(animal) === "Cría"
+    );
+    const confirmado = window.confirm(
+        `¿Quieres pasar el animal ${arete} a la Finca ${fincaDestino}?`
+    );
+    if (!confirmado) return;
+
+    try {
+        const respuesta = await fetch(
+            urlApi(`animales/${encodeURIComponent(arete)}/finca`),
+            {
+                method: "PATCH",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ finca_id: fincaDestino })
+            }
+        );
+        const resultado = await respuesta.json();
+        if (!respuesta.ok || !resultado.ok) {
+            throw new Error(resultado.mensaje || "No se pudo trasladar el animal.");
+        }
+
+        await cargarAnimales();
+        if (esCria) {
+            mostrarCrias();
+        } else {
+            mostrarAnimales();
+        }
+        mostrarAvisoOperacion(
+            `Animal trasladado a la Finca ${fincaDestino}.`,
+            false
+        );
+    } catch (error) {
+        console.error("No se pudo trasladar el animal.", error);
+        mostrarAvisoOperacion(
+            error.message || "No se pudo trasladar el animal.",
+            true
+        );
+    }
+}
+
 async function eliminarAnimal(arete) {
     const respuesta = await fetch(
-        `${API_BASE_URL}/animales/${arete}`,
+        urlApi(`animales/${encodeURIComponent(arete)}`),
         {
             method: "DELETE"
         }
@@ -917,7 +1076,7 @@ async function guardarGestacion() {
     };
 
     const respuesta = await fetch(
-        `${API_BASE_URL}/gestaciones`,
+        urlApi("gestaciones"),
         {
             method: "POST",
             headers: {
@@ -979,7 +1138,7 @@ async function cargarListaGestaciones() {
 
 async function eliminarGestacion(gestacionId, desdePartos = false) {
     const respuesta = await fetch(
-        `${API_BASE_URL}/gestaciones/${gestacionId}`,
+        urlApi(`gestaciones/${gestacionId}`),
         { method: "DELETE" }
     );
 
@@ -1206,7 +1365,7 @@ function seleccionarParto(arete, gestacionId) {
 
 async function eliminarParto(partoId) {
     const respuesta = await fetch(
-        `${API_BASE_URL}/partos/${partoId}`,
+        urlApi(`partos/${partoId}`),
         { method: "DELETE" }
     );
     const resultado = await respuesta.json();
@@ -1233,7 +1392,7 @@ async function guardarParto() {
     };
 
     const respuesta = await fetch(
-        `${API_BASE_URL}/partos`,
+        urlApi("partos"),
         {
             method: "POST",
             headers: { "Content-Type": "application/json" },
@@ -1304,7 +1463,7 @@ async function guardarCelo() {
         fecha_celo: document.getElementById("fechaCelo").value,
         observaciones: document.getElementById("observacionesCelo").value.trim()
     };
-    const respuesta = await fetch(`${API_BASE_URL}/celos`, {
+    const respuesta = await fetch(urlApi("celos"), {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(datos)
@@ -1339,7 +1498,7 @@ async function cargarListaCelos() {
 
 async function eliminarCelo(celoId) {
     const respuesta = await fetch(
-        `${API_BASE_URL}/celos/${celoId}`,
+        urlApi(`celos/${celoId}`),
         { method: "DELETE" }
     );
     const resultado = await respuesta.json();
@@ -1450,7 +1609,7 @@ async function guardarPalpacion() {
                 document.getElementById("mesesGestacionPalpacion").value
             );
         }
-        const respuesta = await fetch(`${API_BASE_URL}/palpaciones`, {
+        const respuesta = await fetch(urlApi("palpaciones"), {
             method: "POST",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify(datos)
@@ -1474,7 +1633,7 @@ async function guardarPalpacion() {
 }
 
 async function cargarPalpaciones() {
-    const respuesta = await fetch(`${API_BASE_URL}/palpaciones`);
+    const respuesta = await fetch(urlApi("palpaciones"));
     if (!respuesta.ok) {
         throw new Error(`Error HTTP ${respuesta.status}`);
     }
@@ -1571,7 +1730,7 @@ async function guardarVacuna() {
     boton.textContent = "Guardando...";
 
     try {
-        const respuesta = await fetch(`${API_BASE_URL}/vacunas`, {
+        const respuesta = await fetch(urlApi("vacunas"), {
             method: "POST",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify(datos)
@@ -1630,7 +1789,7 @@ async function cargarListaVacunas() {
 
 async function eliminarVacuna(vacunaId) {
     const respuesta = await fetch(
-        `${API_BASE_URL}/vacunas/${vacunaId}`,
+        urlApi(`vacunas/${vacunaId}`),
         { method: "DELETE" }
     );
     const resultado = await respuesta.json();

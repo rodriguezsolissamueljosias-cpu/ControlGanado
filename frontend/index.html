@@ -30,39 +30,43 @@
             Control Ganado
         </h2>
 
-        <button onclick="mostrarInicio()">
+        <button id="navInicio" onclick="volverInicio()">
             Inicio
         </button>
 
-        <button class="nav-crear" onclick="mostrarCrear()">
-            Crear Animal
-        </button>
+        <div id="navFinca" class="nav-finca" hidden>
+            <p id="nombreFincaActiva" class="nombre-finca-activa"></p>
 
-        <button onclick="mostrarAnimales()">
-            Mis Animales
-        </button>
+            <button class="nav-crear" onclick="mostrarCrear()">
+                Crear Animal
+            </button>
 
-        <hr>
+            <button onclick="mostrarAnimales()">
+                Mis Animales
+            </button>
 
-        <button onclick="mostrarGestacion()">
-            Gestación
-        </button>
+            <hr>
 
-        <button onclick="mostrarCelos()">
-            Celos
-        </button>
+            <button onclick="mostrarGestacion()">
+                Gestación
+            </button>
 
-        <button onclick="mostrarPalpaciones()">
-            Palpaciones
-        </button>
+            <button onclick="mostrarCelos()">
+                Celos
+            </button>
 
-        <button onclick="mostrarPartos()">
-            Próximos Partos
-        </button>
+            <button onclick="mostrarPalpaciones()">
+                Palpaciones
+            </button>
 
-        <button onclick="mostrarVacunas()">
-            Vacunas
-        </button>
+            <button onclick="mostrarPartos()">
+                Próximos Partos
+            </button>
+
+            <button onclick="mostrarVacunas()">
+                Vacunas
+            </button>
+        </div>
 
     </nav>
 
@@ -74,7 +78,7 @@
 
 <script src="config.js"></script>
 <script src="pwa.js"></script>
-<script src="app.js?v=public-mobile-2"></script>
+<script src="app.js?v=fincas-1"></script>
 
 </body>
 
