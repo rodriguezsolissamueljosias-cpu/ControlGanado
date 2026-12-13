@@ -255,6 +255,50 @@ class PalpacionesAlertasTests(unittest.TestCase):
             primeros_celos[0]["fecha"],
             fecha_alerta.isoformat(),
         )
+        self.assertIn(
+            fecha_alerta.strftime("%d/%m/%Y"),
+            primeros_celos[0]["mensaje"],
+        )
+
+    def test_descarta_alertas_sin_eliminar_el_animal(self):
+        fecha_nacimiento = app_module._sumar_meses(date.today(), -18)
+        conexion = sqlite3.connect(self.ruta_db)
+        try:
+            conexion.execute(
+                """
+                INSERT INTO animales (
+                    arete, sexo, fecha_nacimiento, etapa, finca_id
+                )
+                VALUES (?, 'Hembra', ?, 'Cría', 1)
+                """,
+                ("DESCARTAR-18", fecha_nacimiento.isoformat()),
+            )
+            conexion.commit()
+        finally:
+            conexion.close()
+
+        alertas = self.cliente.get("/alertas").get_json()
+        alerta = next(
+            item for item in alertas
+            if item["tipo"] == "primer_celo"
+        )
+        respuesta = self.cliente.post(
+            "/alertas/descartar",
+            json={"ids": [alerta["id"]]},
+        )
+
+        self.assertEqual(respuesta.status_code, 200)
+        self.assertEqual(respuesta.get_json()["cantidad"], 1)
+        self.assertEqual(self.cliente.get("/alertas").get_json(), [])
+        conexion = sqlite3.connect(self.ruta_db)
+        try:
+            existe = conexion.execute(
+                "SELECT 1 FROM animales WHERE arete = ?",
+                ("DESCARTAR-18",),
+            ).fetchone()
+        finally:
+            conexion.close()
+        self.assertIsNotNone(existe)
 
     def test_registra_palpacion_valida_y_rechaza_fecha_futura(self):
         self.agregar_animal("A-1")

@@ -116,8 +116,11 @@ Las alertas de seguimiento de palpación aparecen al cumplir tres meses desde
 la palpación anterior.
 
 Las hembras con fecha de nacimiento registrada generan una alerta al cumplir
-18 meses si todavía no tienen un celo registrado. La fecha es una referencia
-aproximada para vigilar el inicio del celo, no un diagnóstico veterinario.
+18 meses si todavía no tienen un celo registrado. El aviso indica la fecha
+exacta en que cumplieron esa edad; es una referencia aproximada para vigilar
+el inicio del celo, no un diagnóstico veterinario. En **Inicio** se pueden
+limpiar las notificaciones visibles sin borrar los animales ni sus registros;
+las alertas limpiadas permanecen descartadas.
 
 ## Manejo de crías
 

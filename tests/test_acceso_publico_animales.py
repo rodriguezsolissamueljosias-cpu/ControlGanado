@@ -340,11 +340,16 @@ class AccesoPublicoAnimalesTests(unittest.TestCase):
                 json={"finca_id": 2},
             )
             eliminacion = self.cliente.delete("/animales/CONSULTA-1")
+            limpiar_alertas = self.cliente.post(
+                "/alertas/descartar",
+                json={"ids": []},
+            )
 
         self.assertEqual(lectura.status_code, 200)
         self.assertEqual(creacion.status_code, 403)
         self.assertEqual(actualizacion.status_code, 403)
         self.assertEqual(eliminacion.status_code, 403)
+        self.assertEqual(limpiar_alertas.status_code, 403)
         self.assertEqual(
             [animal["arete"] for animal in self.cliente.get(
                 "/animales"

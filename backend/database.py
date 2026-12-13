@@ -251,6 +251,13 @@ def _crear_base_sqlite():
     )
     """)
 
+    cursor.execute("""
+    CREATE TABLE IF NOT EXISTS alertas_descartadas (
+        id TEXT PRIMARY KEY,
+        fecha_descartada TEXT NOT NULL
+    )
+    """)
+
     for columna, tipo in (
         ("arete_madre", "TEXT"),
         ("arete_padre", "TEXT"),
@@ -366,6 +373,12 @@ def _crear_base_postgres():
             fecha TEXT NOT NULL,
             resultado TEXT NOT NULL,
             observaciones TEXT
+        )
+    """)
+    cursor.execute("""
+        CREATE TABLE IF NOT EXISTS alertas_descartadas (
+            id TEXT PRIMARY KEY,
+            fecha_descartada TEXT NOT NULL
         )
     """)
     cursor.execute("""

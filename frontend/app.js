@@ -373,7 +373,10 @@ async function cargarAlertasInicio() {
         return;
     }
     contenedor.innerHTML = alertas.length
-        ? `<div class="tabla-responsive"><table class="tabla">
+        ? `<button type="button" class="boton-accion" onclick="limpiarAlertas()">
+                Limpiar notificaciones
+            </button>
+            <div class="tabla-responsive"><table class="tabla">
             <thead><tr><th>Finca</th><th>Tipo</th><th>Arete</th><th>Fecha / referencia</th><th>Aviso</th><th>Días</th></tr></thead>
             <tbody>${alertas.map(a => `
                 <tr>
@@ -402,6 +405,35 @@ async function cargarAlertasInicio() {
                 </tr>`).join("")}</tbody>
         </table></div>`
         : `<p>No hay alertas reproductivas ni de palpación.</p>`;
+}
+
+async function limpiarAlertas() {
+    if (!alertas.length) return;
+    if (!confirm(
+        "¿Quitar todas las notificaciones visibles? Los animales y sus registros no se borrarán."
+    )) return;
+
+    const contenedor = document.getElementById("listaAlertasInicio");
+    try {
+        const respuesta = await fetch(urlApi("alertas/descartar"), {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ ids: alertas.map(alerta => alerta.id) })
+        });
+        const resultado = await respuesta.json();
+        if (!respuesta.ok) {
+            throw new Error(
+                resultado.mensaje || "No se pudieron limpiar las notificaciones."
+            );
+        }
+        await cargarAlertasInicio();
+    } catch (error) {
+        console.error("No se pudieron limpiar las notificaciones:", error);
+        contenedor.innerHTML = `
+            <p class="aviso-operacion aviso-error" role="alert">
+                ${escaparHTML(error.message)}
+            </p>`;
+    }
 }
 
 function mostrarCrear() {

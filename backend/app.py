@@ -2,6 +2,8 @@ from flask import Flask, request, jsonify, send_from_directory
 from flask_cors import CORS
 
 import calendar
+import hashlib
+import json
 import sqlite3
 import os
 import sys
@@ -39,6 +41,21 @@ def _meses_completos(fecha_inicio, fecha_fin):
     if fecha_fin.day < fecha_inicio.day:
         meses -= 1
     return meses
+
+
+def _id_alerta(alerta):
+    identidad = [
+        alerta["tipo"],
+        alerta["arete"],
+        alerta["finca_id"],
+        alerta["fecha"],
+    ]
+    contenido = json.dumps(
+        identidad,
+        ensure_ascii=True,
+        separators=(",", ":")
+    ).encode("utf-8")
+    return hashlib.sha256(contenido).hexdigest()
 
 
 def _finca_id_consultada():
@@ -1184,6 +1201,10 @@ def listar_alertas():
             "mensaje": "La finca solicitada no es válida"
         }), 400
 
+    return jsonify(_generar_alertas(finca_id))
+
+
+def _generar_alertas(finca_id):
     conexion = conectar_base_datos(DB_PATH)
     cursor = conexion.cursor()
     hoy = date.today()
@@ -1250,7 +1271,9 @@ def listar_alertas():
                 "fecha": fecha_objetivo.isoformat(),
                 "dias": dias,
                 "mensaje": (
-                    "Cumplió 18 meses; vigilar el inicio del celo"
+                    "Cumplió 18 meses el "
+                    f"{fecha_objetivo.strftime('%d/%m/%Y')}; "
+                    "vigilar el inicio del celo"
                 )
             })
 
@@ -1343,9 +1366,63 @@ def listar_alertas():
                 "mensaje": "Palpación pendiente"
             })
 
-    conexion.close()
     alertas.sort(key=lambda item: (item["dias"], item["arete"]))
-    return jsonify(alertas)
+    for alerta in alertas:
+        alerta["id"] = _id_alerta(alerta)
+
+    cursor.execute("SELECT id FROM alertas_descartadas")
+    descartadas = {fila["id"] for fila in cursor.fetchall()}
+    conexion.close()
+    return [alerta for alerta in alertas if alerta["id"] not in descartadas]
+
+
+@app.route("/alertas/descartar", methods=["POST"])
+def descartar_alertas():
+    datos = request.get_json(silent=True)
+    ids = datos.get("ids") if isinstance(datos, dict) else None
+    if (
+        not isinstance(ids, list)
+        or len(ids) > 2000
+        or any(
+            not isinstance(alerta_id, str)
+            or len(alerta_id) != 64
+            or any(
+                caracter not in "0123456789abcdef"
+                for caracter in alerta_id
+            )
+            for alerta_id in ids
+        )
+    ):
+        return jsonify({
+            "ok": False,
+            "mensaje": "La lista de notificaciones no es válida"
+        }), 400
+
+    ids = set(ids)
+    ids_activas = {
+        alerta["id"] for alerta in _generar_alertas(None)
+    }
+    if not ids.issubset(ids_activas):
+        return jsonify({
+            "ok": False,
+            "mensaje": "La lista contiene notificaciones que ya no están activas"
+        }), 400
+
+    conexion = conectar_base_datos(DB_PATH)
+    cursor = conexion.cursor()
+    fecha_descartada = date.today().isoformat()
+    for alerta_id in ids:
+        cursor.execute("""
+            INSERT INTO alertas_descartadas (id, fecha_descartada)
+            VALUES (?, ?)
+            ON CONFLICT (id) DO NOTHING
+        """, (alerta_id, fecha_descartada))
+    conexion.commit()
+    conexion.close()
+    return jsonify({
+        "ok": True,
+        "cantidad": len(ids)
+    })
 
 
 # =========================
