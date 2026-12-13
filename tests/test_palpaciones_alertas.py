@@ -259,6 +259,8 @@ class PalpacionesAlertasTests(unittest.TestCase):
             fecha_alerta.strftime("%d/%m/%Y"),
             primeros_celos[0]["mensaje"],
         )
+        self.assertIn("HEMBRA-18", primeros_celos[0]["mensaje"])
+        self.assertIn("Ganado suelto", primeros_celos[0]["mensaje"])
 
     def test_descarta_alertas_sin_eliminar_el_animal(self):
         fecha_nacimiento = app_module._sumar_meses(date.today(), -18)
@@ -282,6 +284,7 @@ class PalpacionesAlertasTests(unittest.TestCase):
             item for item in alertas
             if item["tipo"] == "primer_celo"
         )
+        self.assertIn("Finca 1", alerta["mensaje"])
         respuesta = self.cliente.post(
             "/alertas/descartar",
             json={"ids": [alerta["id"]]},

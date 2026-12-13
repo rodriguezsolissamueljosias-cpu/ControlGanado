@@ -1264,6 +1264,11 @@ def _generar_alertas(finca_id):
         fecha_objetivo = _sumar_meses(fecha_nacimiento, 18)
         dias = (fecha_objetivo - hoy).days
         if dias <= 0:
+            ubicacion = {
+                0: "Ganado suelto",
+                1: "Finca 1",
+                2: "Finca 2",
+            }.get(fila["finca_id"], "ubicación desconocida")
             alertas.append({
                 "tipo": "primer_celo",
                 "arete": fila["arete"],
@@ -1271,9 +1276,10 @@ def _generar_alertas(finca_id):
                 "fecha": fecha_objetivo.isoformat(),
                 "dias": dias,
                 "mensaje": (
-                    "Cumplió 18 meses el "
+                    f"La novilla {fila['arete']} cumplió 18 meses el "
                     f"{fecha_objetivo.strftime('%d/%m/%Y')}; "
-                    "vigilar el inicio del celo"
+                    f"está registrada en {ubicacion}. "
+                    "Vigilar el inicio del celo."
                 )
             })
 

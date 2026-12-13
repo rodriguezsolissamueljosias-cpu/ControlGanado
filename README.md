@@ -117,10 +117,11 @@ la palpación anterior.
 
 Las hembras con fecha de nacimiento registrada generan una alerta al cumplir
 18 meses si todavía no tienen un celo registrado. El aviso indica la fecha
-exacta en que cumplieron esa edad; es una referencia aproximada para vigilar
-el inicio del celo, no un diagnóstico veterinario. En **Inicio** se pueden
-limpiar las notificaciones visibles sin borrar los animales ni sus registros;
-las alertas limpiadas permanecen descartadas.
+exacta en que cumplieron esa edad, el arete y la ubicación registrada; es una
+referencia aproximada para vigilar el inicio del celo, no un diagnóstico
+veterinario. En **Inicio** se pueden limpiar las notificaciones visibles sin
+borrar los animales ni sus registros; las alertas limpiadas permanecen
+descartadas.
 
 ## Manejo de crías
 
