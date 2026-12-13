@@ -45,7 +45,7 @@ def _finca_id_consultada():
     valor = request.args.get("finca_id")
     if valor is None:
         return None
-    if valor not in ("1", "2"):
+    if valor not in ("0", "1", "2"):
         return False
     return int(valor)
 
@@ -84,6 +84,18 @@ def validar_origen():
         }), 403
 
 
+@app.before_request
+def bloquear_escrituras_en_modo_consulta():
+    if (
+        os.environ.get("CONTROL_GANADO_SOLO_CONSULTA") == "1"
+        and request.method not in ("GET", "HEAD", "OPTIONS")
+    ):
+        return jsonify({
+            "ok": False,
+            "mensaje": "Esta aplicación está en modo de solo consulta"
+        }), 403
+
+
 @app.after_request
 def agregar_encabezados_seguridad(respuesta):
     respuesta.headers["X-Content-Type-Options"] = "nosniff"
@@ -104,7 +116,12 @@ def inicio():
         or os.environ.get("CONTROL_GANADO_DESKTOP")
         or getattr(sys, "frozen", False)
     ):
-        return send_from_directory(FRONTEND_DIR, "index.html")
+        nombre_archivo = (
+            "consulta.html"
+            if os.environ.get("CONTROL_GANADO_SOLO_CONSULTA") == "1"
+            else "index.html"
+        )
+        return send_from_directory(FRONTEND_DIR, nombre_archivo)
     return {
         "sistema": "Control Ganado",
         "estado": "funcionando"
@@ -188,7 +205,7 @@ def crear_animal():
         if (
             not isinstance(finca_id, int)
             or isinstance(finca_id, bool)
-            or finca_id not in (1, 2)
+            or finca_id not in (0, 1, 2)
         ):
             return jsonify({
                 "ok": False,
@@ -269,7 +286,7 @@ def cambiar_finca_animal(arete):
     if (
         not isinstance(finca_id, int)
         or isinstance(finca_id, bool)
-        or finca_id not in (1, 2)
+        or finca_id not in (0, 1, 2)
     ):
         return jsonify({
             "ok": False,
@@ -993,6 +1010,28 @@ def listar_palpaciones():
     return jsonify([dict(fila) for fila in filas])
 
 
+@app.route("/palpaciones/<int:palpacion_id>", methods=["DELETE"])
+def eliminar_palpacion(palpacion_id):
+    conexion = conectar_base_datos(DB_PATH)
+    cursor = conexion.cursor()
+    cursor.execute(
+        "DELETE FROM palpaciones WHERE id = ?",
+        (palpacion_id,)
+    )
+    eliminadas = cursor.rowcount
+    conexion.commit()
+    conexion.close()
+    if eliminadas == 0:
+        return jsonify({
+            "ok": False,
+            "mensaje": "Palpación no encontrada"
+        }), 404
+    return jsonify({
+        "ok": True,
+        "mensaje": "Palpación eliminada"
+    })
+
+
 @app.route("/palpaciones", methods=["POST"])
 def registrar_palpacion():
     datos = request.get_json(silent=True) or {}
@@ -1183,6 +1222,36 @@ def listar_alertas():
                 "fecha": objetivo.isoformat(),
                 "dias": dias,
                 "mensaje": "Celo probable" if dias >= 0 else "Celo vencido"
+            })
+
+    cursor.execute("""
+        SELECT a.arete, a.fecha_nacimiento, a.finca_id
+        FROM animales a
+        WHERE a.sexo = 'Hembra'
+          AND a.etapa != 'Vendido'
+          AND COALESCE(a.fecha_nacimiento, '') != ''
+          AND NOT EXISTS (
+              SELECT 1 FROM celos c WHERE c.arete = a.arete
+          )
+          AND (CAST(? AS INTEGER) IS NULL OR a.finca_id = ?)
+    """, (finca_id, finca_id))
+    for fila in cursor.fetchall():
+        try:
+            fecha_nacimiento = date.fromisoformat(fila["fecha_nacimiento"])
+        except (TypeError, ValueError):
+            continue
+        fecha_objetivo = _sumar_meses(fecha_nacimiento, 18)
+        dias = (fecha_objetivo - hoy).days
+        if dias <= 0:
+            alertas.append({
+                "tipo": "primer_celo",
+                "arete": fila["arete"],
+                "finca_id": fila["finca_id"],
+                "fecha": fecha_objetivo.isoformat(),
+                "dias": dias,
+                "mensaje": (
+                    "Cumplió 18 meses; vigilar el inicio del celo"
+                )
             })
 
     cursor.execute("""

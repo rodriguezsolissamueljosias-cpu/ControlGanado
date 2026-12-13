@@ -75,6 +75,55 @@ class AccesoPublicoAnimalesTests(unittest.TestCase):
             {"A-1", "B-2"},
         )
 
+    def test_ganado_suelto_es_ubicacion_valida_y_permite_traslados_en_ambos_sentidos(self):
+        for arete, finca_id in (("A-1", 1), ("S-3", 0)):
+            respuesta = self.cliente.post("/animales", json={
+                "arete": arete,
+                "sexo": "Hembra",
+                "finca_id": finca_id,
+            })
+            self.assertEqual(respuesta.status_code, 200)
+
+        self.cliente.post("/celos", json={
+            "arete": "S-3",
+            "fecha_celo": date.today().isoformat(),
+        })
+        self.assertEqual(
+            [animal["arete"] for animal in
+             self.cliente.get("/animales?finca_id=0").get_json()],
+            ["S-3"],
+        )
+        self.assertEqual(
+            [celo["arete"] for celo in
+             self.cliente.get("/celos?finca_id=0").get_json()],
+            ["S-3"],
+        )
+
+        a_suelto = self.cliente.patch(
+            "/animales/A-1/finca",
+            json={"finca_id": 0},
+        )
+        s_a_finca_dos = self.cliente.patch(
+            "/animales/S-3/finca",
+            json={"finca_id": 2},
+        )
+        self.assertEqual(a_suelto.status_code, 200)
+        self.assertEqual(s_a_finca_dos.status_code, 200)
+        self.assertEqual(
+            [animal["arete"] for animal in
+             self.cliente.get("/animales?finca_id=0").get_json()],
+            ["A-1"],
+        )
+        self.assertEqual(
+            [animal["arete"] for animal in
+             self.cliente.get("/animales?finca_id=2").get_json()],
+            ["S-3"],
+        )
+        self.assertEqual(
+            self.cliente.get("/celos?finca_id=0").get_json(),
+            [],
+        )
+
     def test_rechaza_finca_invalida_y_filtra_historial_por_finca(self):
         self.cliente.post("/animales", json={
             "arete": "A-1",
@@ -260,6 +309,48 @@ class AccesoPublicoAnimalesTests(unittest.TestCase):
 
         self.assertEqual(respuesta.status_code, 200)
         respuesta.close()
+
+    def test_modo_consulta_sirve_interfaz_sin_edicion_en_inicio(self):
+        with patch.dict(os.environ, {
+            "VERCEL": "1",
+            "CONTROL_GANADO_SOLO_CONSULTA": "1",
+        }):
+            respuesta = self.cliente.get("/")
+
+        self.assertEqual(respuesta.status_code, 200)
+        self.assertIn(b"Consulta de informaci", respuesta.data)
+        respuesta.close()
+
+    def test_modo_consulta_bloquea_escrituras_aunque_se_llame_la_api(self):
+        self.cliente.post("/animales", json={
+            "arete": "CONSULTA-1",
+            "sexo": "Hembra",
+        })
+
+        with patch.dict(os.environ, {
+            "CONTROL_GANADO_SOLO_CONSULTA": "1",
+        }):
+            lectura = self.cliente.get("/animales")
+            creacion = self.cliente.post("/animales", json={
+                "arete": "CONSULTA-2",
+                "sexo": "Hembra",
+            })
+            actualizacion = self.cliente.patch(
+                "/animales/CONSULTA-1/finca",
+                json={"finca_id": 2},
+            )
+            eliminacion = self.cliente.delete("/animales/CONSULTA-1")
+
+        self.assertEqual(lectura.status_code, 200)
+        self.assertEqual(creacion.status_code, 403)
+        self.assertEqual(actualizacion.status_code, 403)
+        self.assertEqual(eliminacion.status_code, 403)
+        self.assertEqual(
+            [animal["arete"] for animal in self.cliente.get(
+                "/animales"
+            ).get_json()],
+            ["CONSULTA-1"],
+        )
 
 
 if __name__ == "__main__":

@@ -66,15 +66,29 @@ conectada. La aplicación no tiene inicio de sesión ni restricciones por IP:
 cualquiera con el enlace puede consultar, agregar, modificar y borrar
 registros. No guardes datos sensibles.
 
-## Manejo de dos fincas
+## Manejo de fincas y ganado suelto
 
-El inicio muestra los totales y alertas combinados de las dos fincas. Al elegir
-**Finca 1** o **Finca 2**, los animales y sus registros reproductivos y
-sanitarios se muestran por separado, y cada alerta del inicio indica a cuál
-finca pertenece. Desde la ficha de cada animal se puede trasladar a la otra
-finca; sus registros existentes se mantienen asociados. Las crías registradas
-desde un parto heredan la finca de su madre. Los animales que ya estaban
-guardados antes de esta actualización quedan asignados a Finca 1.
+El inicio muestra los totales y alertas combinados de **Finca 1**, **Finca 2**
+y **Ganado suelto**. Al elegir una ubicación, los animales y sus registros
+reproductivos y sanitarios se muestran por separado. Desde la ficha de cada
+animal se puede trasladar a cualquiera de las otras dos ubicaciones; sus
+registros existentes se mantienen asociados. Las crías registradas desde un
+parto heredan la ubicación de su madre. Los animales guardados antes de la
+actualización de fincas permanecen en Finca 1.
+
+## Interfaz de consulta en un proyecto Vercel separado
+
+Para publicar la interfaz sin formularios de edición, importa este mismo
+repositorio en un proyecto Vercel nuevo, con el directorio raíz del repositorio.
+Configura las mismas variables privadas que el proyecto principal, en especial
+`DATABASE_URL` apuntando a la misma base Neon, y agrega
+`CONTROL_GANADO_SOLO_CONSULTA=1`. La página inicial de ese proyecto mostrará
+la interfaz de consulta de alertas, fincas y ganado suelto.
+
+Esta interfaz no muestra controles para agregar, editar o borrar. Con
+`CONTROL_GANADO_SOLO_CONSULTA=1`, el backend también rechaza solicitudes que
+modifiquen datos. La consulta de información sigue siendo pública y no requiere
+autenticación; no compartas datos sensibles.
 
 ## Seguimiento de gestaciones
 
@@ -95,6 +109,10 @@ actualiza la gestación con una fecha de monta aproximada y la fecha probable
 de parto. El tiempo de gestación se calcula a partir de esa fecha estimada.
 Las alertas de seguimiento de palpación aparecen al cumplir tres meses desde
 la palpación anterior.
+
+Las hembras con fecha de nacimiento registrada generan una alerta al cumplir
+18 meses si todavía no tienen un celo registrado. La fecha es una referencia
+aproximada para vigilar el inicio del celo, no un diagnóstico veterinario.
 
 ## Manejo de crías
 

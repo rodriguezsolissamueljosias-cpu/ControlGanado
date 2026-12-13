@@ -1,0 +1,94 @@
+:root {
+    color-scheme: light;
+    font-family: Arial, sans-serif;
+    color: #233127;
+    background: #f2f5f2;
+}
+
+* {
+    box-sizing: border-box;
+}
+
+body {
+    margin: 0;
+}
+
+.encabezado {
+    padding: 1.5rem max(1rem, calc((100% - 1100px) / 2));
+    color: #fff;
+    background: #1b5e20;
+}
+
+.encabezado h1,
+.encabezado p {
+    margin: 0.25rem 0;
+}
+
+main {
+    width: min(1100px, calc(100% - 2rem));
+    margin: 1.25rem auto;
+}
+
+.panel,
+.seccion {
+    margin-bottom: 1rem;
+    padding: 1rem;
+    border-radius: 0.6rem;
+    background: #fff;
+    box-shadow: 0 2px 8px #16281714;
+}
+
+.panel h2,
+.seccion h3 {
+    margin-top: 0;
+}
+
+.selector {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.65rem;
+}
+
+button {
+    min-height: 44px;
+    padding: 0.7rem 1rem;
+    border: 0;
+    border-radius: 0.4rem;
+    color: #fff;
+    background: #2e7d32;
+    font: inherit;
+    cursor: pointer;
+}
+
+button:hover {
+    background: #1b5e20;
+}
+
+.tabla-responsive {
+    overflow-x: auto;
+}
+
+table {
+    width: 100%;
+    border-collapse: collapse;
+}
+
+th,
+td {
+    padding: 0.65rem;
+    border-bottom: 1px solid #e1e8e1;
+    text-align: left;
+    vertical-align: top;
+}
+
+th {
+    background: #f4f7f4;
+}
+
+.error {
+    color: #a32121;
+}
+
+[hidden] {
+    display: none !important;
+}

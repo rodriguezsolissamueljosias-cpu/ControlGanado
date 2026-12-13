@@ -22,8 +22,33 @@ let errorAlertas = "";
 
 let fincaActual = null;
 
+const UBICACIONES_GANADO = [
+    { id: 1, nombre: "Finca 1" },
+    { id: 2, nombre: "Finca 2" },
+    { id: 0, nombre: "Ganado suelto" }
+];
+
 function etapaAnimal(animal) {
     return animal.etapa || "Ganado";
+}
+
+function nombreUbicacion(fincaId) {
+    const ubicacion = UBICACIONES_GANADO.find(
+        item => item.id === Number(fincaId)
+    );
+    return ubicacion ? ubicacion.nombre : "Sin ubicación";
+}
+
+function botonesTraslado(animal) {
+    return UBICACIONES_GANADO
+        .filter(ubicacion => ubicacion.id !== Number(animal.finca_id))
+        .map(ubicacion => `
+            <button type="button"
+                    class="boton-accion"
+                    onclick="trasladarAnimal('${escaparHTML(animal.arete)}', ${ubicacion.id})">
+                Pasar a ${ubicacion.nombre}
+            </button>
+        `).join("");
 }
 
 function animalesEnHato() {
@@ -53,7 +78,7 @@ function actualizarNavegacionFinca() {
     if (nombreFinca) {
         nombreFinca.textContent = fincaActual === null
             ? ""
-            : `Administrando Finca ${fincaActual}`;
+            : `Administrando ${nombreUbicacion(fincaActual)}`;
     }
     if (botonInicio) {
         botonInicio.textContent = fincaActual === null
@@ -273,6 +298,9 @@ function mostrarInicio() {
             <button type="button" class="boton-finca" onclick="seleccionarFinca(2)">
                 Finca 2
             </button>
+            <button type="button" class="boton-finca" onclick="seleccionarFinca(0)">
+                Ganado suelto
+            </button>
         </div>
 
         <br>
@@ -320,7 +348,7 @@ async function volverInicio() {
 }
 
 function mostrarPanelFinca() {
-    const nombreFinca = fincaActual === 1 ? "Finca 1" : "Finca 2";
+    const nombreFinca = nombreUbicacion(fincaActual);
     document.getElementById("contenido").innerHTML = `
         <div class="card">
             <h1>Administración ${nombreFinca}</h1>
@@ -349,16 +377,16 @@ async function cargarAlertasInicio() {
             <thead><tr><th>Finca</th><th>Tipo</th><th>Arete</th><th>Fecha / referencia</th><th>Aviso</th><th>Días</th></tr></thead>
             <tbody>${alertas.map(a => `
                 <tr>
-                    <td>${a.finca_id === 1 || a.finca_id === 2
-                        ? `Finca ${a.finca_id}`
-                        : "Sin finca"}</td>
-                    <td>${a.tipo === "celo"
-                        ? "Celo"
-                        : a.tipo === "parto"
-                            ? "Parto"
-                            : a.tipo === "secado"
-                                ? "Secado"
-                                : "Palpación"}</td>
+                    <td>${escaparHTML(nombreUbicacion(a.finca_id))}</td>
+                    <td>${a.tipo === "primer_celo"
+                        ? "Celo (18 meses)"
+                        : a.tipo === "celo"
+                            ? "Celo"
+                            : a.tipo === "parto"
+                                ? "Parto"
+                                : a.tipo === "secado"
+                                    ? "Secado"
+                                    : "Palpación"}</td>
                     <td>${escaparHTML(a.arete)}</td>
                     <td>${escaparHTML(a.fecha || "Sin registro")}</td>
                     <td>${escaparHTML(a.mensaje || "")}</td>
@@ -366,7 +394,7 @@ async function cargarAlertasInicio() {
                         ? (a.dias_transcurridos == null
                             ? "-"
                             : `${a.dias_transcurridos} días`)
-                        : a.tipo === "secado"
+                        : a.tipo === "primer_celo" || a.tipo === "secado"
                             ? (a.dias === 0
                                 ? "Hoy"
                                 : `Pendiente hace ${Math.abs(a.dias)} días`)
@@ -726,10 +754,7 @@ function verDetalleCria(arete) {
             </div>
             ${etapaAnimal(cria) === "Cría" ? `
                 <div class="acciones-cria">
-                    <button type="button" class="boton-accion"
-                            onclick="trasladarAnimal('${escaparHTML(cria.arete)}', ${fincaActual === 1 ? 2 : 1})">
-                        Pasar a Finca ${fincaActual === 1 ? 2 : 1}
-                    </button>
+                    ${botonesTraslado(cria)}
                     <button type="button" class="boton-accion"
                             onclick="cambiarEtapaAnimal('${escaparHTML(cria.arete)}', 'Ganado')">
                         Incorporar a Mis Animales
@@ -884,13 +909,7 @@ async function verAnimal(arete) {
 
         </button>
 
-        <button
-            class="boton-accion"
-            onclick="trasladarAnimal('${escaparHTML(animal.arete)}', ${fincaActual === 1 ? 2 : 1})">
-
-            Pasar a Finca ${fincaActual === 1 ? 2 : 1}
-
-        </button>
+        ${botonesTraslado(animal)}
 
         <button
             onclick="eliminarAnimal('${animal.arete}')"
@@ -911,7 +930,7 @@ async function trasladarAnimal(arete, fincaDestino) {
         animal => animal.arete === arete && etapaAnimal(animal) === "Cría"
     );
     const confirmado = window.confirm(
-        `¿Quieres pasar el animal ${arete} a la Finca ${fincaDestino}?`
+        `¿Quieres pasar el animal ${arete} a ${nombreUbicacion(fincaDestino)}?`
     );
     if (!confirmado) return;
 
@@ -936,7 +955,7 @@ async function trasladarAnimal(arete, fincaDestino) {
             mostrarAnimales();
         }
         mostrarAvisoOperacion(
-            `Animal trasladado a la Finca ${fincaDestino}.`,
+            `Animal trasladado a ${nombreUbicacion(fincaDestino)}.`,
             false
         );
     } catch (error) {
@@ -1555,6 +1574,7 @@ function mostrarPalpaciones() {
                             <th>Fecha</th>
                             <th>Resultado</th>
                             <th>Observaciones</th>
+                            <th>Acciones</th>
                         </tr>
                     </thead>
                     <tbody id="listaPalpaciones"></tbody>
@@ -1636,13 +1656,45 @@ async function cargarListaPalpaciones() {
                     <td>${escaparHTML(palpacion.fecha)}</td>
                     <td>${escaparHTML(palpacion.resultado)}</td>
                     <td>${escaparHTML(palpacion.observaciones || "")}</td>
+                    <td>
+                        <button type="button"
+                                class="boton-eliminar"
+                                onclick="eliminarPalpacion(${palpacion.id})">
+                            Eliminar
+                        </button>
+                    </td>
                 </tr>
             `).join("")
-            : `<tr><td colspan="4">No hay palpaciones registradas</td></tr>`;
+            : `<tr><td colspan="5">No hay palpaciones registradas</td></tr>`;
     } catch (error) {
         console.error("No se pudo cargar el historial de palpaciones:", error);
         mostrarAvisoOperacion(
             "No se pudo cargar el historial de palpaciones.",
+            true
+        );
+    }
+}
+
+async function eliminarPalpacion(palpacionId) {
+    try {
+        const respuesta = await fetch(
+            urlApi(`palpaciones/${palpacionId}`),
+            { method: "DELETE" }
+        );
+        const resultado = await respuesta.json();
+        if (!respuesta.ok || !resultado.ok) {
+            throw new Error(
+                resultado.mensaje || "No se pudo eliminar la palpación."
+            );
+        }
+        await cargarPalpaciones();
+        await cargarAlertas();
+        mostrarPalpaciones();
+        mostrarAvisoOperacion(resultado.mensaje, false);
+    } catch (error) {
+        console.error("No se pudo eliminar la palpación:", error);
+        mostrarAvisoOperacion(
+            error.message || "No se pudo eliminar la palpación.",
             true
         );
     }

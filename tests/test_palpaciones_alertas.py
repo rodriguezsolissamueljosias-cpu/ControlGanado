@@ -173,6 +173,89 @@ class PalpacionesAlertasTests(unittest.TestCase):
         )
         self.assertIn("Secado pendiente", secados[0]["mensaje"])
 
+    def test_alerta_primer_celo_al_cumplir_18_meses_y_no_lo_repite(self):
+        fecha_nacimiento = app_module._sumar_meses(date.today(), -18)
+        fecha_futura = fecha_nacimiento + timedelta(days=1)
+        conexion = sqlite3.connect(self.ruta_db)
+        try:
+            conexion.executemany(
+                """
+                INSERT INTO animales (
+                    arete, sexo, fecha_nacimiento, etapa, finca_id
+                )
+                VALUES (?, ?, ?, ?, ?)
+                """,
+                (
+                    (
+                        "HEMBRA-18",
+                        "Hembra",
+                        fecha_nacimiento.isoformat(),
+                        "Cría",
+                        0,
+                    ),
+                    (
+                        "HEMBRA-FUTURA",
+                        "Hembra",
+                        fecha_futura.isoformat(),
+                        "Cría",
+                        0,
+                    ),
+                    (
+                        "MACHO-18",
+                        "Macho",
+                        fecha_nacimiento.isoformat(),
+                        "Cría",
+                        0,
+                    ),
+                    (
+                        "VENDIDA-18",
+                        "Hembra",
+                        fecha_nacimiento.isoformat(),
+                        "Vendido",
+                        0,
+                    ),
+                    (
+                        "CELO-REGISTRADO",
+                        "Hembra",
+                        fecha_nacimiento.isoformat(),
+                        "Ganado",
+                        0,
+                    ),
+                ),
+            )
+            conexion.execute(
+                "INSERT INTO celos (arete, fecha_celo) VALUES (?, ?)",
+                (
+                    "CELO-REGISTRADO",
+                    (date.today() - timedelta(days=30)).isoformat(),
+                ),
+            )
+            conexion.commit()
+        finally:
+            conexion.close()
+
+        respuesta = self.cliente.get("/alertas?finca_id=0")
+        primeros_celos = [
+            alerta for alerta in respuesta.get_json()
+            if alerta["tipo"] == "primer_celo"
+        ]
+
+        self.assertEqual(respuesta.status_code, 200)
+        self.assertEqual(
+            [alerta["arete"] for alerta in primeros_celos],
+            ["HEMBRA-18"],
+        )
+        fecha_alerta = app_module._sumar_meses(fecha_nacimiento, 18)
+        self.assertLessEqual(primeros_celos[0]["dias"], 0)
+        self.assertEqual(
+            primeros_celos[0]["dias"],
+            (fecha_alerta - date.today()).days,
+        )
+        self.assertEqual(
+            primeros_celos[0]["fecha"],
+            fecha_alerta.isoformat(),
+        )
+
     def test_registra_palpacion_valida_y_rechaza_fecha_futura(self):
         self.agregar_animal("A-1")
         fecha = date.today().isoformat()
@@ -256,6 +339,28 @@ class PalpacionesAlertasTests(unittest.TestCase):
 
         self.assertEqual(respuesta.status_code, 201)
         self.assertEqual(self.cliente.get("/gestaciones").get_json(), [])
+
+    def test_elimina_palpacion_registrada(self):
+        self.agregar_animal("A-1")
+        respuesta = self.cliente.post("/palpaciones", json={
+            "arete": "A-1",
+            "fecha": date.today().isoformat(),
+            "resultado": "Vacía",
+        })
+        self.assertEqual(respuesta.status_code, 201)
+        palpacion = self.cliente.get("/palpaciones").get_json()[0]
+
+        eliminacion = self.cliente.delete(
+            f"/palpaciones/{palpacion['id']}"
+        )
+        no_encontrada = self.cliente.delete(
+            f"/palpaciones/{palpacion['id']}"
+        )
+
+        self.assertEqual(eliminacion.status_code, 200)
+        self.assertTrue(eliminacion.get_json()["ok"])
+        self.assertEqual(self.cliente.get("/palpaciones").get_json(), [])
+        self.assertEqual(no_encontrada.status_code, 404)
 
     def test_pronostico_de_celo_conserva_ciclo_y_ventana_estimados(self):
         self.agregar_animal("A-1")

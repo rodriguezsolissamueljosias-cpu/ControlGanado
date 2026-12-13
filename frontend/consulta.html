@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" content="#1b5e20">
+    <title>Consulta de Control Ganado</title>
+    <link rel="stylesheet" href="/consulta.css">
+</head>
+<body>
+    <header class="encabezado">
+        <h1>Control Ganado</h1>
+        <p>Consulta de información registrada</p>
+    </header>
+    <main>
+        <section class="panel">
+            <h2>Fincas y ganado suelto</h2>
+            <div class="selector" aria-label="Seleccionar ubicación">
+                <button type="button" onclick="mostrarUbicacion(1)">Finca 1</button>
+                <button type="button" onclick="mostrarUbicacion(2)">Finca 2</button>
+                <button type="button" onclick="mostrarUbicacion(0)">Ganado suelto</button>
+            </div>
+        </section>
+        <section class="panel">
+            <h2>Alertas</h2>
+            <div id="alertas" aria-live="polite">Cargando alertas...</div>
+        </section>
+        <section id="informacion" class="informacion" hidden></section>
+    </main>
+    <script src="/config.js"></script>
+    <script src="/consulta.js"></script>
+</body>
+</html>
