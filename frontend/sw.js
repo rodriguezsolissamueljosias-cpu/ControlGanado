@@ -1,13 +1,18 @@
-const CACHE_NAME = "control-ganado-shell-v1";
+const CACHE_NAME = "control-ganado-shell-v2";
 const APP_SHELL = [
     "/",
     "/index.html",
+    "/consulta.html",
     "/styles.css",
+    "/consulta.css",
     "/config.js",
     "/pwa.js",
     "/app.js",
+    "/consulta.js",
     "/manifest.webmanifest",
-    "/assets/icon.svg"
+    "/assets/icon.svg",
+    "/assets/icon-192.png",
+    "/assets/icon-512.png"
 ];
 const APP_SHELL_PATHS = new Set(APP_SHELL);
 

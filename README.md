@@ -45,6 +45,11 @@ icono instalado para conectarse a la API y Neon. En computadora también se
 puede instalar desde Microsoft Edge; el instalador `.exe` abre la misma app en
 una ventana propia.
 
+La interfaz de solo consulta también se puede instalar desde Chrome en Android
+abriendo el dominio del proyecto de consulta. Si Chrome no muestra **Instalar
+aplicación**, abre el menú ⋮ y elige **Instalar aplicación** o **Añadir a
+pantalla de inicio**.
+
 ## Desplegar la aplicación completa en Vercel
 
 Este repositorio incluye un entrypoint Flask (`pyproject.toml`) y prepara los
