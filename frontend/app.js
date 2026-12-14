@@ -12,8 +12,6 @@ let errorPartos = "";
 
 let vacunas = [];
 
-let celos = [];
-
 let palpaciones = [];
 
 let alertas = [];
@@ -223,15 +221,6 @@ async function cargarVacunas() {
     }
 }
 
-async function cargarCelos() {
-    try {
-        const respuesta = await fetch(urlApi("celos"));
-        celos = await respuesta.json();
-    } catch (error) {
-        console.error(error);
-    }
-}
-
 async function cargarAlertas() {
     try {
         const respuesta = await fetch(urlApi("alertas"));
@@ -325,7 +314,6 @@ async function seleccionarFinca(fincaId) {
         cargarGestaciones(),
         cargarPartos(),
         cargarVacunas(),
-        cargarCelos(),
         cargarPalpaciones(),
         cargarAlertas()
     ]);
@@ -340,7 +328,6 @@ async function volverInicio() {
         cargarGestaciones(),
         cargarPartos(),
         cargarVacunas(),
-        cargarCelos(),
         cargarPalpaciones(),
         cargarAlertas()
     ]);
@@ -463,10 +450,6 @@ function mostrarCrear() {
             id="raza"
             placeholder="Raza">
 
-        <label>Color del pelaje (opcional)</label>
-        <input id="colorPelaje"
-               placeholder="Ej. café, negro con blanco">
-
         <label>
             Sexo
         </label>
@@ -572,9 +555,6 @@ async function guardarAnimal() {
             document.getElementById(
                 "raza"
             ).value,
-
-        color_pelaje:
-            document.getElementById("colorPelaje").value.trim(),
 
         sexo:
             document.getElementById(
@@ -802,7 +782,6 @@ function verDetalleCria(arete) {
                 <p><strong>Arete:</strong> ${escaparHTML(cria.arete)}</p>
                 <p><strong>Sexo:</strong> ${escaparHTML(cria.sexo || "Sin registrar")}</p>
                 <p><strong>Raza:</strong> ${escaparHTML(cria.raza || "Sin registrar")}</p>
-                <p><strong>Color del pelaje:</strong> ${escaparHTML(cria.color_pelaje || "Sin registrar")}</p>
                 <p><strong>Fecha de nacimiento:</strong> ${escaparHTML(cria.fecha_nacimiento || "Sin registrar")}</p>
                 <p><strong>Arete de la madre:</strong> ${escaparHTML(cria.arete_madre || "Sin registrar")}</p>
                 <p><strong>Arete del padre:</strong> ${escaparHTML(cria.arete_padre || "Sin registrar")}</p>
@@ -955,7 +934,6 @@ async function verAnimal(arete) {
             : ""}
 
         <p><strong>Estado:</strong> ${escaparHTML(animal.estado || "Sin registrar")}</p>
-        <p><strong>Color del pelaje:</strong> ${escaparHTML(animal.color_pelaje || "Sin registrar")}</p>
         <p><strong>Arete de la madre:</strong> ${escaparHTML(madre)}</p>
         <p><strong>Crías registradas:</strong> ${escaparHTML(crias || "-")}</p>
         ${animal.sexo === "Hembra"
@@ -1272,20 +1250,8 @@ function mostrarPartos() {
                 <option value="Macho">Macho</option>
             </select>
 
-            <label>Arete de la cría</label>
-            <input id="areteCria" placeholder="Número de arete">
-
-            <label>Raza de la cría (opcional)</label>
-            <input id="razaCria" placeholder="Raza">
-
-            <label>Color del pelaje de la cría (opcional)</label>
-            <input id="colorPelajeCria" placeholder="Ej. café, negro con blanco">
-
             <label>Arete del padre (opcional)</label>
             <input id="aretePadreCria" placeholder="Número de arete del padre">
-
-            <label>Observaciones</label>
-            <textarea id="observacionesParto"></textarea>
 
             <button type="button" onclick="guardarParto()">
                 Guardar Parto
@@ -1442,11 +1408,7 @@ async function guardarParto() {
         arete: document.getElementById("areteParto").value,
         fecha_parto: document.getElementById("fechaParto").value,
         sexo_cria: document.getElementById("sexoCria").value,
-        arete_cria: document.getElementById("areteCria").value.trim(),
-        raza_cria: document.getElementById("razaCria").value.trim(),
-        color_pelaje_cria: document.getElementById("colorPelajeCria").value.trim(),
-        arete_padre_cria: document.getElementById("aretePadreCria").value.trim(),
-        observaciones: document.getElementById("observacionesParto").value.trim()
+        arete_padre_cria: document.getElementById("aretePadreCria").value.trim()
     };
 
     const respuesta = await fetch(
@@ -1465,106 +1427,6 @@ async function guardarParto() {
         await cargarAnimales();
         mostrarPartos();
     }
-}
-
-function mostrarCelos() {
-    const opciones = animales
-        .filter(a => etapaAnimal(a) === "Ganado" && a.sexo === "Hembra")
-        .map(a => `<option value="${a.arete}">${a.arete}</option>`)
-        .join("");
-
-    document.getElementById("contenido").innerHTML = `
-        <div class="card formulario">
-            <h1>Registrar Celo</h1>
-            <br>
-            <label>Animal</label>
-            <select id="areteCelo">
-                <option value="">Seleccione una vaca</option>
-                ${opciones}
-            </select>
-            <label>Fecha de celo observado</label>
-            <input id="fechaCelo" type="date">
-            <label>Observaciones</label>
-            <textarea id="observacionesCelo" placeholder="Síntomas observados"></textarea>
-            <button type="button" onclick="guardarCelo()">Guardar Celo</button>
-        </div>
-        <br>
-        <div class="card">
-            <h2>Pronóstico aproximado del próximo celo</h2>
-            <p class="texto-ayuda">
-                La ventana probable indica el rango de días (18 a 24 días
-                después del último celo) en que podría repetirse. El promedio
-                del ciclo es de unos 21 días; es una estimación, no una garantía.
-            </p>
-            <div class="tabla-responsive">
-                <table class="tabla">
-                    <thead>
-                        <tr>
-                            <th>Arete</th>
-                            <th>Último celo</th>
-                            <th>Rango probable del próximo celo</th>
-                            <th>Celo esperado</th>
-                            <th>Acciones</th>
-                        </tr>
-                    </thead>
-                    <tbody id="listaCelos"></tbody>
-                </table>
-            </div>
-        </div>
-    `;
-    cargarListaCelos();
-}
-
-async function guardarCelo() {
-    const datos = {
-        arete: document.getElementById("areteCelo").value,
-        fecha_celo: document.getElementById("fechaCelo").value,
-        observaciones: document.getElementById("observacionesCelo").value.trim()
-    };
-    const respuesta = await fetch(urlApi("celos"), {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(datos)
-    });
-    const resultado = await respuesta.json();
-    alert(resultado.mensaje);
-    if (resultado.ok) mostrarCelos();
-}
-
-async function cargarListaCelos() {
-    await cargarCelos();
-    const tbody = document.getElementById("listaCelos");
-    if (!tbody) return;
-    tbody.innerHTML = celos.length
-        ? celos.map(c => `
-            <tr>
-                <td>${c.arete}</td>
-                <td>${c.fecha_celo}</td>
-                <td>${c.ventana_inicio} al ${c.ventana_fin}</td>
-                <td>${c.proximo_celo}</td>
-                <td>
-                    <button type="button"
-                            class="boton-eliminar"
-                            onclick="eliminarCelo(${c.id})">
-                        Eliminar
-                    </button>
-                </td>
-            </tr>
-        `).join("")
-        : `<tr><td colspan="5">No hay celos registrados</td></tr>`;
-}
-
-async function eliminarCelo(celoId) {
-    const respuesta = await fetch(
-        urlApi(`celos/${celoId}`),
-        { method: "DELETE" }
-    );
-    const resultado = await respuesta.json();
-    if (!resultado.ok) {
-        mostrarAvisoOperacion(resultado.mensaje, true);
-        return;
-    }
-    mostrarCelos();
 }
 
 function mostrarPalpaciones() {
@@ -1899,8 +1761,6 @@ async function iniciar() {
     await cargarPartos();
 
     await cargarVacunas();
-
-    await cargarCelos();
 
     await cargarAlertas();
 
