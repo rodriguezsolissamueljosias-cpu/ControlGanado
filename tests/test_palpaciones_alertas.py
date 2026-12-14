@@ -57,6 +57,43 @@ class PalpacionesAlertasTests(unittest.TestCase):
         finally:
             conexion.close()
 
+    def test_celo_postparto_se_alerta_entre_18_y_22_dias(self):
+        hoy = date.today()
+        conexion = sqlite3.connect(self.ruta_db)
+        try:
+            conexion.executemany(
+                """
+                INSERT INTO animales (
+                    arete, sexo, etapa, finca_id, ultima_fecha_parto
+                )
+                VALUES (?, 'Hembra', 'Ganado', 1, ?)
+                """,
+                (
+                    ("POST-PARTO-18", (hoy - timedelta(days=18)).isoformat()),
+                    ("POST-PARTO-22", (hoy - timedelta(days=22)).isoformat()),
+                    ("POST-PARTO-17", (hoy - timedelta(days=17)).isoformat()),
+                    ("POST-PARTO-23", (hoy - timedelta(days=23)).isoformat()),
+                )
+            )
+            conexion.commit()
+        finally:
+            conexion.close()
+
+        alertas = self.cliente.get("/alertas").get_json()
+        alertas_celo_postparto = [
+            alerta
+            for alerta in alertas
+            if alerta["tipo"] == "celo"
+            and alerta["arete"].startswith("POST-PARTO")
+        ]
+
+        self.assertEqual(
+            {alerta["arete"] for alerta in alertas_celo_postparto},
+            {"POST-PARTO-18", "POST-PARTO-22"}
+        )
+        for alerta in alertas_celo_postparto:
+            self.assertIn("Debe entrar o está en celo", alerta["mensaje"])
+
     def test_alertas_incluyen_palpar_celo_y_parto_sin_alertar_registros_recientes(self):
         self.agregar_animal("A-1")
         self.agregar_animal("B-2")

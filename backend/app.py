@@ -1332,6 +1332,49 @@ def _generar_alertas(finca_id):
             })
 
     cursor.execute("""
+        SELECT a.arete, a.ultima_fecha_parto, a.finca_id
+        FROM animales a
+        WHERE a.sexo = 'Hembra'
+          AND a.etapa = 'Ganado'
+          AND COALESCE(a.ultima_fecha_parto, '') != ''
+          AND (CAST(? AS INTEGER) IS NULL OR a.finca_id = ?)
+    """, (finca_id, finca_id))
+    for fila in cursor.fetchall():
+        arete = fila["arete"]
+        try:
+            fecha_parto = date.fromisoformat(fila["ultima_fecha_parto"])
+        except (TypeError, ValueError):
+            continue
+
+        inicio_celo = fecha_parto + timedelta(days=18)
+        fin_celo = fecha_parto + timedelta(days=22)
+        if inicio_celo <= hoy <= fin_celo:
+            existe_celo_reciente = False
+            if arete in ultimo_celo_por_animal:
+                try:
+                    fecha_celo = date.fromisoformat(
+                        ultimo_celo_por_animal[arete][0]
+                    )
+                    existe_celo_reciente = fecha_celo >= fecha_parto
+                except (TypeError, ValueError):
+                    pass
+
+            if not existe_celo_reciente:
+                fecha_objetivo = fecha_parto + timedelta(days=21)
+                dias = (fecha_objetivo - hoy).days
+                alertas.append({
+                    "tipo": "celo",
+                    "arete": arete,
+                    "finca_id": fila["finca_id"],
+                    "fecha": fecha_objetivo.isoformat(),
+                    "dias": dias,
+                    "mensaje": (
+                        "Debe entrar o está en celo "
+                        f"después del parto del {fecha_parto.isoformat()}"
+                    )
+                })
+
+    cursor.execute("""
         SELECT a.arete, a.fecha_nacimiento, a.finca_id
         FROM animales a
         WHERE a.sexo = 'Hembra'
