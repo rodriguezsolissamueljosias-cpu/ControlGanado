@@ -36,6 +36,7 @@ class AccesoPublicoAnimalesTests(unittest.TestCase):
             "sexo": "Hembra",
             "fecha_nacimiento": "2024-01-15",
             "partos_anteriores": 2,
+            "ultima_fecha_parto": "2026-10-15",
             "observaciones": "",
             "estado": "Activo",
             "color": "verde",
@@ -49,6 +50,7 @@ class AccesoPublicoAnimalesTests(unittest.TestCase):
         self.assertEqual(animales.get_json()[0]["arete"], "A-1")
         self.assertEqual(animales.get_json()[0]["finca_id"], 1)
         self.assertEqual(animales.get_json()[0]["partos"], 2)
+        self.assertEqual(animales.get_json()[0]["ultima_fecha_parto"], "2026-10-15")
 
         parto = self.cliente.post("/partos", json={
             "arete": "A-1",

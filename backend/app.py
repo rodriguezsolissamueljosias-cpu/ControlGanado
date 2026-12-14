@@ -250,6 +250,23 @@ def crear_animal():
                 "mensaje": "Solo se pueden registrar partos anteriores para hembras"
             }), 400
 
+        ultima_fecha_parto = datos.get("ultima_fecha_parto", "")
+        if ultima_fecha_parto in (None, ""):
+            ultima_fecha_parto = ""
+        else:
+            try:
+                ultima_fecha_parto = date.fromisoformat(str(ultima_fecha_parto)).isoformat()
+            except (TypeError, ValueError):
+                return jsonify({
+                    "ok": False,
+                    "mensaje": "La última fecha de parto no es válida"
+                }), 400
+            if datos.get("sexo") != "Hembra":
+                return jsonify({
+                    "ok": False,
+                    "mensaje": "Solo se puede registrar la última fecha de parto para hembras"
+                }), 400
+
         conexion = conectar_base_datos(DB_PATH)
 
         cursor = conexion.cursor()
@@ -268,9 +285,10 @@ def crear_animal():
             color_pelaje,
             etapa,
             finca_id,
-            partos_anteriores
+            partos_anteriores,
+            ultima_fecha_parto
         )
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         """, (
 
             arete.strip(),
@@ -285,7 +303,8 @@ def crear_animal():
             datos.get("color_pelaje", ""),
             etapa,
             finca_id,
-            partos_anteriores
+            partos_anteriores,
+            ultima_fecha_parto
 
         ))
 
@@ -442,6 +461,17 @@ def eliminar_animal(arete):
 @app.route("/animales/<arete>", methods=["PUT"])
 def actualizar_animal(arete):
     datos = request.get_json(silent=True) or {}
+
+    ultima_fecha_parto = datos.get("ultima_fecha_parto")
+    if ultima_fecha_parto:
+        try:
+            ultima_fecha_parto = date.fromisoformat(str(ultima_fecha_parto)).isoformat()
+        except (TypeError, ValueError):
+            return jsonify({
+                "ok": False,
+                "mensaje": "La última fecha de parto no es válida"
+            }), 400
+
     conexion = conectar_base_datos(DB_PATH)
     cursor = conexion.cursor()
     cursor.execute(
@@ -450,6 +480,7 @@ def actualizar_animal(arete):
         SET raza = COALESCE(?, raza),
             sexo = COALESCE(?, sexo),
             fecha_nacimiento = COALESCE(?, fecha_nacimiento),
+            ultima_fecha_parto = COALESCE(?, ultima_fecha_parto),
             observaciones = COALESCE(?, observaciones),
             estado = COALESCE(?, estado),
             color = COALESCE(?, color),
@@ -462,6 +493,7 @@ def actualizar_animal(arete):
             datos.get("raza"),
             datos.get("sexo"),
             datos.get("fecha_nacimiento"),
+            ultima_fecha_parto,
             datos.get("observaciones"),
             datos.get("estado"),
             datos.get("color"),
@@ -824,6 +856,18 @@ def registrar_parto():
             datos.get("observaciones", "")
         ))
 
+        cursor.execute(
+            """
+            UPDATE animales
+            SET ultima_fecha_parto = ?
+            WHERE arete = ?
+              AND (ultima_fecha_parto IS NULL
+                   OR ultima_fecha_parto = ''
+                   OR ultima_fecha_parto < ?)
+            """,
+            (fecha_parto, arete, fecha_parto)
+        )
+
         arete_cria = datos.get("arete_cria", "").strip()
         if arete_cria:
             cursor.execute(
@@ -900,8 +944,27 @@ def registrar_parto():
 def eliminar_parto(parto_id):
     conexion = conectar_base_datos(DB_PATH)
     cursor = conexion.cursor()
+    parto = cursor.execute(
+        "SELECT arete FROM partos WHERE id = ?",
+        (parto_id,)
+    ).fetchone()
+    arete = parto[0] if parto is not None else None
     cursor.execute("DELETE FROM partos WHERE id = ?", (parto_id,))
     eliminados = cursor.rowcount
+    if eliminados and arete:
+        cursor.execute(
+            """
+            UPDATE animales
+            SET ultima_fecha_parto = (
+                SELECT MAX(fecha_parto) FROM partos WHERE arete = ?
+            )
+            WHERE arete = ?
+              AND EXISTS (
+                  SELECT 1 FROM partos WHERE arete = ?
+              )
+            """,
+            (arete, arete, arete)
+        )
     conexion.commit()
     conexion.close()
 

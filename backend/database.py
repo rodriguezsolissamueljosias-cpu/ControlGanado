@@ -148,7 +148,9 @@ def _crear_base_sqlite():
 
         finca_id INTEGER NOT NULL DEFAULT 1,
 
-        partos_anteriores INTEGER NOT NULL DEFAULT 0
+        partos_anteriores INTEGER NOT NULL DEFAULT 0,
+
+        ultima_fecha_parto TEXT
 
     )
     """)
@@ -315,6 +317,28 @@ def _crear_base_sqlite():
             "partos_anteriores INTEGER NOT NULL DEFAULT 0"
         )
 
+    existe_ultima_fecha_parto = cursor.execute(
+        "SELECT 1 FROM pragma_table_info('animales') "
+        "WHERE name = 'ultima_fecha_parto'"
+    ).fetchone()
+    if existe_ultima_fecha_parto is None:
+        cursor.execute(
+            "ALTER TABLE animales ADD COLUMN ultima_fecha_parto TEXT"
+        )
+
+    cursor.execute("""
+        UPDATE animales
+        SET ultima_fecha_parto = (
+            SELECT MAX(p.fecha_parto)
+            FROM partos p
+            WHERE p.arete = animales.arete
+        )
+        WHERE EXISTS (
+            SELECT 1 FROM partos p WHERE p.arete = animales.arete
+        )
+          AND COALESCE(TRIM(ultima_fecha_parto), '') = ''
+    """)
+
     conexion.commit()
 
     conexion.close()
@@ -336,7 +360,8 @@ def _crear_base_postgres():
             color TEXT,
             etapa TEXT NOT NULL DEFAULT 'Ganado',
             finca_id INTEGER NOT NULL DEFAULT 1,
-            partos_anteriores INTEGER NOT NULL DEFAULT 0
+            partos_anteriores INTEGER NOT NULL DEFAULT 0,
+            ultima_fecha_parto TEXT
         )
     """)
     cursor.execute("""
@@ -469,6 +494,31 @@ def _crear_base_postgres():
             "ALTER TABLE animales "
             "ADD COLUMN partos_anteriores INTEGER NOT NULL DEFAULT 0"
         )
+
+    existe_ultima_fecha_parto = cursor.execute("""
+        SELECT 1
+        FROM information_schema.columns
+        WHERE table_schema = current_schema()
+          AND table_name = 'animales'
+          AND column_name = 'ultima_fecha_parto'
+    """).fetchone()
+    if existe_ultima_fecha_parto is None:
+        cursor.execute(
+            "ALTER TABLE animales ADD COLUMN ultima_fecha_parto TEXT"
+        )
+
+    cursor.execute("""
+        UPDATE animales
+        SET ultima_fecha_parto = (
+            SELECT MAX(p.fecha_parto)
+            FROM partos p
+            WHERE p.arete = animales.arete
+        )
+        WHERE EXISTS (
+            SELECT 1 FROM partos p WHERE p.arete = animales.arete
+        )
+          AND COALESCE(TRIM(ultima_fecha_parto), '') = ''
+    """)
 
     conexion.commit()
     conexion.close()

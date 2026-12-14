@@ -503,6 +503,9 @@ function mostrarCrear() {
                    step="1"
                    inputmode="numeric"
                    placeholder="Ej. 2">
+            <label for="ultimaFechaParto">Fecha del último parto que tuvo (opcional)</label>
+            <input id="ultimaFechaParto"
+                   type="date">
         </div>
 
         <label>Arete de la madre (opcional)</label>
@@ -538,6 +541,7 @@ function mostrarCrear() {
         document.getElementById("campoPartosAnteriores").hidden = !esHembra;
         if (!esHembra) {
             document.getElementById("partosAnteriores").value = "";
+            document.getElementById("ultimaFechaParto").value = "";
         }
     });
 
@@ -586,6 +590,9 @@ async function guardarAnimal() {
             document.getElementById("partosAnteriores").value === ""
                 ? 0
                 : Number(document.getElementById("partosAnteriores").value),
+
+        ultima_fecha_parto:
+            document.getElementById("ultimaFechaParto").value,
 
         observaciones:
             document.getElementById(
@@ -942,6 +949,10 @@ async function verAnimal(arete) {
         <p><strong>Sexo:</strong> ${escaparHTML(animal.sexo || "Sin registrar")}</p>
 
         <p><strong>Nacimiento:</strong> ${escaparHTML(animal.fecha_nacimiento || "Sin registrar")}</p>
+
+        ${animal.sexo === "Hembra"
+            ? `<p><strong>Última fecha de parto:</strong> ${escaparHTML(animal.ultima_fecha_parto || "Sin registrar")}</p>`
+            : ""}
 
         <p><strong>Estado:</strong> ${escaparHTML(animal.estado || "Sin registrar")}</p>
         <p><strong>Color del pelaje:</strong> ${escaparHTML(animal.color_pelaje || "Sin registrar")}</p>
