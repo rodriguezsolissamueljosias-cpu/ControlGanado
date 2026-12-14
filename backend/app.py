@@ -177,10 +177,13 @@ def listar_animales():
     cursor = conexion.cursor()
 
     cursor.execute("""
-        SELECT *
-        FROM animales
-        WHERE (CAST(? AS INTEGER) IS NULL OR finca_id = ?)
-        ORDER BY id DESC
+        SELECT a.*,
+            COALESCE(a.partos_anteriores, 0) + (
+                SELECT COUNT(*) FROM partos p WHERE p.arete = a.arete
+            ) AS partos
+        FROM animales a
+        WHERE (CAST(? AS INTEGER) IS NULL OR a.finca_id = ?)
+        ORDER BY a.id DESC
     """, (finca_id, finca_id))
 
     animales = [
@@ -229,6 +232,24 @@ def crear_animal():
                 "mensaje": "La finca del animal no es válida"
             }), 400
 
+        partos_anteriores = datos.get("partos_anteriores", 0)
+        if partos_anteriores == "" or partos_anteriores is None:
+            partos_anteriores = 0
+        if (
+            not isinstance(partos_anteriores, int)
+            or isinstance(partos_anteriores, bool)
+            or partos_anteriores < 0
+        ):
+            return jsonify({
+                "ok": False,
+                "mensaje": "Los partos anteriores deben ser un número entero igual o mayor que cero"
+            }), 400
+        if partos_anteriores and datos.get("sexo") != "Hembra":
+            return jsonify({
+                "ok": False,
+                "mensaje": "Solo se pueden registrar partos anteriores para hembras"
+            }), 400
+
         conexion = conectar_base_datos(DB_PATH)
 
         cursor = conexion.cursor()
@@ -246,9 +267,10 @@ def crear_animal():
             arete_padre,
             color_pelaje,
             etapa,
-            finca_id
+            finca_id,
+            partos_anteriores
         )
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         """, (
 
             arete.strip(),
@@ -262,7 +284,8 @@ def crear_animal():
             datos.get("arete_padre", ""),
             datos.get("color_pelaje", ""),
             etapa,
-            finca_id
+            finca_id,
+            partos_anteriores
 
         ))
 

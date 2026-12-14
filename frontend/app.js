@@ -498,6 +498,16 @@ function mostrarCrear() {
             id="fechaNacimiento"
             type="date">
 
+        <div id="campoPartosAnteriores" hidden>
+            <label for="partosAnteriores">Partos anteriores (opcional)</label>
+            <input id="partosAnteriores"
+                   type="number"
+                   min="0"
+                   step="1"
+                   inputmode="numeric"
+                   placeholder="Ej. 2">
+        </div>
+
         <label>Arete de la madre (opcional)</label>
         <input id="areteMadre" placeholder="Arete de la madre">
 
@@ -525,6 +535,14 @@ function mostrarCrear() {
     </div>
 
     `;
+
+    document.getElementById("sexo").addEventListener("change", () => {
+        const esHembra = document.getElementById("sexo").value === "Hembra";
+        document.getElementById("campoPartosAnteriores").hidden = !esHembra;
+        if (!esHembra) {
+            document.getElementById("partosAnteriores").value = "";
+        }
+    });
 
 }
 
@@ -566,6 +584,11 @@ async function guardarAnimal() {
             document.getElementById(
                 "fechaNacimiento"
             ).value,
+
+        partos_anteriores:
+            document.getElementById("partosAnteriores").value === ""
+                ? 0
+                : Number(document.getElementById("partosAnteriores").value),
 
         observaciones:
             document.getElementById(
@@ -927,6 +950,11 @@ async function verAnimal(arete) {
         <p><strong>Color del pelaje:</strong> ${escaparHTML(animal.color_pelaje || "Sin registrar")}</p>
         <p><strong>Arete de la madre:</strong> ${escaparHTML(madre)}</p>
         <p><strong>Crías registradas:</strong> ${escaparHTML(crias || "-")}</p>
+        ${animal.sexo === "Hembra"
+            ? `<p><strong>Partos registrados:</strong> ${escaparHTML(
+                String(animal.partos || 0)
+            )}</p>`
+            : ""}
 
         <br>
 
@@ -961,11 +989,6 @@ async function trasladarAnimal(arete, fincaDestino) {
     const esCria = animales.some(
         animal => animal.arete === arete && etapaAnimal(animal) === "Cría"
     );
-    const confirmado = window.confirm(
-        `¿Quieres pasar el animal ${arete} a ${nombreUbicacion(fincaDestino)}?`
-    );
-    if (!confirmado) return;
-
     try {
         const respuesta = await fetch(
             urlApi(`animales/${encodeURIComponent(arete)}/finca`),
@@ -986,10 +1009,6 @@ async function trasladarAnimal(arete, fincaDestino) {
         } else {
             mostrarAnimales();
         }
-        mostrarAvisoOperacion(
-            `Animal trasladado a ${nombreUbicacion(fincaDestino)}.`,
-            false
-        );
     } catch (error) {
         console.error("No se pudo trasladar el animal.", error);
         mostrarAvisoOperacion(

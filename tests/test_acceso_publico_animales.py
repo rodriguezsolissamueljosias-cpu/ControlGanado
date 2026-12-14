@@ -35,6 +35,7 @@ class AccesoPublicoAnimalesTests(unittest.TestCase):
             "raza": "Criolla",
             "sexo": "Hembra",
             "fecha_nacimiento": "2024-01-15",
+            "partos_anteriores": 2,
             "observaciones": "",
             "estado": "Activo",
             "color": "verde",
@@ -47,6 +48,31 @@ class AccesoPublicoAnimalesTests(unittest.TestCase):
         self.assertEqual(animales.status_code, 200)
         self.assertEqual(animales.get_json()[0]["arete"], "A-1")
         self.assertEqual(animales.get_json()[0]["finca_id"], 1)
+        self.assertEqual(animales.get_json()[0]["partos"], 2)
+
+        parto = self.cliente.post("/partos", json={
+            "arete": "A-1",
+            "fecha_parto": date.today().isoformat(),
+        })
+        self.assertEqual(parto.status_code, 201)
+        animal_actualizado = self.cliente.get("/animales").get_json()[0]
+        self.assertEqual(animal_actualizado["partos"], 3)
+
+    def test_partos_anteriores_son_opcionales_y_rechaza_valores_invalidos(self):
+        respuesta = self.cliente.post("/animales", json={
+            "arete": "SIN-PARTOS",
+            "sexo": "Hembra",
+        })
+        self.assertEqual(respuesta.status_code, 200)
+        animal = self.cliente.get("/animales").get_json()[0]
+        self.assertEqual(animal["partos"], 0)
+
+        respuesta_invalida = self.cliente.post("/animales", json={
+            "arete": "PARTOS-INVALIDOS",
+            "sexo": "Hembra",
+            "partos_anteriores": -1,
+        })
+        self.assertEqual(respuesta_invalida.status_code, 400)
 
     def test_separa_animales_por_finca_y_permite_trasladarlos(self):
         for arete, finca_id in (("A-1", 1), ("B-2", 2)):

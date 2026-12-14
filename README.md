@@ -81,6 +81,10 @@ registros existentes se mantienen asociados. Las crías registradas desde un
 parto heredan la ubicación de su madre. Los animales guardados antes de la
 actualización de fincas permanecen en Finca 1.
 
+Al crear una hembra, **Partos anteriores** es opcional y permite ingresar los
+partos ocurridos antes de usar la aplicación. La ficha de **Mis Animales**
+muestra ese total sumado a cada parto que se registre después.
+
 ## Interfaz de consulta en un proyecto Vercel separado
 
 Para publicar la interfaz sin formularios de edición, importa este mismo
