@@ -409,9 +409,6 @@ async function cargarAlertasInicio() {
 
 async function limpiarAlertas() {
     if (!alertas.length) return;
-    if (!confirm(
-        "¿Quitar todas las notificaciones visibles? Los animales y sus registros no se borrarán."
-    )) return;
 
     const contenedor = document.getElementById("listaAlertasInicio");
     try {
