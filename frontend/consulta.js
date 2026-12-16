@@ -110,7 +110,8 @@ async function mostrarUbicacion(fincaId) {
                 { campo: "arete", titulo: "Madre" },
                 { campo: "fecha_parto", titulo: "Fecha" },
                 { campo: "arete_cria", titulo: "Cría" },
-                { campo: "sexo_cria", titulo: "Sexo de la cría" }
+                { campo: "sexo_cria", titulo: "Sexo de la cría" },
+                { campo: "resultado_cria", titulo: "Resultado" }
             ])}
             ${tabla("Palpaciones registradas", palpaciones, [
                 { campo: "arete", titulo: "Arete" },

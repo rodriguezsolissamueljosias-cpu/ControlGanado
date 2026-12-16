@@ -130,12 +130,15 @@ animales ni sus registros; las alertas limpiadas permanecen descartadas.
 ## Manejo de crías
 
 El parto se registra en **Próximos Partos**. Después, en **Registro de
-Nacimientos**, se elige ese parto y se ingresa únicamente el arete del ternero.
-Sexo, fecha de nacimiento y aretes de sus padres se toman del parto; la raza
-del ternero se hereda de la madre cuando está registrada. El ternero aparece
-en **Mis Animales > Terneros y crías**. Desde su ficha se puede incorporar a
-**Mis Animales**, registrar como vendido o eliminar si fallece. Al eliminarlo
-se conservan los registros históricos del parto y de vacunas.
+Nacimientos**, se elige ese parto y se confirma el sexo y la fecha real de
+nacimiento, que vienen completados desde el parto y se pueden corregir. Si la
+cría nació viva, se ingresa su arete y se crea automáticamente en
+**Mis Animales > Terneros y crías**, con la información de sus padres y la raza
+heredada de la madre cuando está registrada. Si no sobrevivió, se puede guardar
+ese resultado sin crear un animal; el parto queda cerrado y conserva el
+historial. Desde la ficha de una cría viva se puede incorporar a **Mis
+Animales**, registrar como vendido o eliminar si fallece. Al eliminarla se
+conservan los registros históricos del parto y de vacunas.
 Solo los animales incorporados al ganado aparecen en gestaciones y partos; las
 vacunas están disponibles para todos los animales no vendidos. La base de datos
 clasifica como crías los animales existentes con arete de madre o padre al

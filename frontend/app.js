@@ -748,16 +748,16 @@ async function mostrarRegistroNacimiento() {
     await Promise.all([cargarAnimales(), cargarPartos()]);
     const partosPendientes = partos.filter(parto =>
         !parto.arete_cria &&
-        (parto.sexo_cria === "Hembra" || parto.sexo_cria === "Macho")
+        (parto.resultado_cria || "Pendiente") === "Pendiente"
     );
 
     document.getElementById("contenido").innerHTML = `
         <div class="card formulario">
             <h1>Registro de Nacimientos</h1>
             <p class="texto-ayuda">
-                Selecciona un parto ya registrado y escribe el número de arete
-                del ternero. El sexo, la fecha y los datos de sus padres se
-                toman del registro del parto.
+                Selecciona el parto y confirma la fecha y el sexo. Si nació
+                vivo, ingresa su arete para crear el animal; si no sobrevivió,
+                registra el resultado sin crear un animal.
             </p>
             ${errorPartos
                 ? `<p class="aviso-operacion aviso-error" role="alert">${escaparHTML(errorPartos)}</p>`
@@ -772,27 +772,82 @@ async function mostrarRegistroNacimiento() {
                 `).join("")}
             </select>
 
-            <label for="areteNuevoTernero">Número de arete del ternero</label>
-            <input id="areteNuevoTernero"
-                   placeholder="Número de arete"
-                   autocomplete="off">
+            <label for="fechaNacimientoTernero">Fecha de nacimiento</label>
+            <input id="fechaNacimientoTernero" type="date">
+
+            <label for="sexoNacimientoTernero">Sexo del ternero</label>
+            <select id="sexoNacimientoTernero">
+                <option value="">Seleccione el sexo</option>
+                <option value="Hembra">Hembra</option>
+                <option value="Macho">Macho</option>
+            </select>
+
+            <label for="resultadoNacimiento">Resultado del parto</label>
+            <select id="resultadoNacimiento">
+                <option value="Vivo">Nació vivo</option>
+                <option value="No sobrevivió">No sobrevivió al parto</option>
+            </select>
+
+            <div id="campoAreteNacimiento">
+                <label for="areteNuevoTernero">Número de arete del ternero</label>
+                <input id="areteNuevoTernero"
+                       placeholder="Número de arete"
+                       autocomplete="off">
+            </div>
 
             <button type="button" onclick="registrarTerneroDesdeParto()">
-                Guardar Ternero
+                Guardar Resultado
             </button>
             ${!errorPartos && partosPendientes.length === 0
-                ? `<p>No hay partos pendientes de registrar en Terneros.</p>`
+                ? `<p>No hay nacimientos pendientes de registrar.</p>`
                 : ""}
         </div>
     `;
+
+    document.getElementById("partoTernero").addEventListener("change", event => {
+        const parto = partosPendientes.find(
+            item => String(item.id) === event.target.value
+        );
+        document.getElementById("fechaNacimientoTernero").value =
+            parto ? parto.fecha_parto : "";
+        document.getElementById("sexoNacimientoTernero").value =
+            parto ? parto.sexo_cria : "";
+    });
+    document.getElementById("resultadoNacimiento").addEventListener(
+        "change",
+        actualizarCampoAreteNacimiento
+    );
+    actualizarCampoAreteNacimiento();
+}
+
+function actualizarCampoAreteNacimiento() {
+    const esVivo =
+        document.getElementById("resultadoNacimiento").value === "Vivo";
+    const campoArete = document.getElementById("campoAreteNacimiento");
+    const arete = document.getElementById("areteNuevoTernero");
+    campoArete.hidden = !esVivo;
+    arete.required = esVivo;
+    if (!esVivo) arete.value = "";
 }
 
 async function registrarTerneroDesdeParto() {
     const partoId = document.getElementById("partoTernero").value;
     const arete = document.getElementById("areteNuevoTernero").value.trim();
-    if (!partoId || !arete) {
+    const resultadoCria = document.getElementById("resultadoNacimiento").value;
+    const fechaNacimiento = document.getElementById(
+        "fechaNacimientoTernero"
+    ).value;
+    const sexoCria = document.getElementById(
+        "sexoNacimientoTernero"
+    ).value;
+    if (
+        !partoId ||
+        !fechaNacimiento ||
+        !sexoCria ||
+        (resultadoCria === "Vivo" && !arete)
+    ) {
         mostrarAvisoOperacion(
-            "Seleccione el parto e ingrese el número de arete del ternero.",
+            "Seleccione el parto, la fecha y el sexo; si nació vivo, ingrese su arete.",
             true
         );
         return;
@@ -800,11 +855,16 @@ async function registrarTerneroDesdeParto() {
 
     try {
         const respuesta = await fetch(
-            urlApi(`partos/${partoId}/cria`),
+            urlApi(`partos/${partoId}/resultado`),
             {
                 method: "POST",
                 headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({ arete })
+                body: JSON.stringify({
+                    arete: resultadoCria === "Vivo" ? arete : "",
+                    fecha_nacimiento: fechaNacimiento,
+                    sexo_cria: sexoCria,
+                    resultado_cria: resultadoCria
+                })
             }
         );
         const resultado = await respuesta.json().catch(() => null);
@@ -816,10 +876,15 @@ async function registrarTerneroDesdeParto() {
             );
         }
 
-        if (!await cargarAnimales()) {
+        if (resultadoCria === "Vivo" && !await cargarAnimales()) {
             throw new Error("El ternero se registró, pero no se pudo actualizar la lista de animales.");
         }
-        mostrarCrias();
+        await cargarPartos();
+        if (resultadoCria === "Vivo") {
+            mostrarCrias();
+        } else {
+            await mostrarRegistroNacimiento();
+        }
         mostrarAvisoOperacion(resultado.mensaje, false);
     } catch (error) {
         console.error(error);
@@ -1368,6 +1433,7 @@ function mostrarPartos() {
                             <th>Fecha</th>
                             <th>Cría</th>
                             <th>Sexo</th>
+                            <th>Resultado</th>
                             <th>Acciones</th>
                         </tr>
                     </thead>
@@ -1455,14 +1521,15 @@ async function cargarVistaPartos() {
 
     const tbodyPartos = document.getElementById("listaPartosRegistrados");
     tbodyPartos.innerHTML = errorPartos
-        ? `<tr><td colspan="5">${escaparHTML(errorPartos)}</td></tr>`
+        ? `<tr><td colspan="6">${escaparHTML(errorPartos)}</td></tr>`
         : partos.length
         ? partos.map(p => `
             <tr>
-                <td>${p.arete}</td>
-                <td>${p.fecha_parto}</td>
-                <td>${p.arete_cria || "-"}</td>
-                <td>${p.sexo_cria || "-"}</td>
+                <td>${escaparHTML(p.arete)}</td>
+                <td>${escaparHTML(p.fecha_parto)}</td>
+                <td>${escaparHTML(p.arete_cria || "-")}</td>
+                <td>${escaparHTML(p.sexo_cria || "-")}</td>
+                <td>${escaparHTML(p.resultado_cria || "Pendiente")}</td>
                 <td>
                     <button type="button"
                             class="boton-eliminar"
@@ -1472,7 +1539,7 @@ async function cargarVistaPartos() {
                 </td>
             </tr>
         `).join("")
-        : `<tr><td colspan="5">No hay partos registrados</td></tr>`;
+        : `<tr><td colspan="6">No hay partos registrados</td></tr>`;
 }
 
 function seleccionarParto(arete, gestacionId) {

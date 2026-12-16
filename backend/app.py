@@ -918,24 +918,41 @@ def registrar_parto():
 
 
 @app.route("/partos/<int:parto_id>/cria", methods=["POST"])
+@app.route("/partos/<int:parto_id>/resultado", methods=["POST"])
 def registrar_cria_parto(parto_id):
     conexion = None
     try:
         datos = request.get_json(silent=True) or {}
-        arete_cria = datos.get("arete")
-        if not isinstance(arete_cria, str) or not arete_cria.strip():
+        resultado_cria = datos.get("resultado_cria", "Vivo")
+        if resultado_cria not in ("Vivo", "No sobrevivió"):
+            return jsonify({
+                "ok": False,
+                "mensaje": "Seleccione un resultado válido para el nacimiento"
+            }), 400
+        arete_cria = datos.get("arete", "")
+        if not isinstance(arete_cria, str):
+            return jsonify({
+                "ok": False,
+                "mensaje": "El arete del ternero no es válido"
+            }), 400
+        arete_cria = arete_cria.strip()
+        if resultado_cria == "Vivo" and not arete_cria:
             return jsonify({
                 "ok": False,
                 "mensaje": "Ingrese el número de arete del ternero"
             }), 400
-        arete_cria = arete_cria.strip()
+        if resultado_cria == "No sobrevivió" and arete_cria:
+            return jsonify({
+                "ok": False,
+                "mensaje": "No ingrese arete si la cría no sobrevivió"
+            }), 400
 
         conexion = conectar_base_datos(DB_PATH)
         cursor = conexion.cursor()
         parto = cursor.execute(
             """
             SELECT id, arete, fecha_parto, sexo_cria, arete_padre_cria,
-                   arete_cria
+                   arete_cria, resultado_cria
             FROM partos
             WHERE id = ?
             """,
@@ -946,17 +963,34 @@ def registrar_cria_parto(parto_id):
                 "ok": False,
                 "mensaje": "Registro de parto no encontrado"
             }), 404
-        if (parto["arete_cria"] or "").strip():
+        if (
+            (parto["arete_cria"] or "").strip()
+            or parto["resultado_cria"] != "Pendiente"
+        ):
             return jsonify({
                 "ok": False,
-                "mensaje": "Este parto ya tiene un ternero registrado"
+                "mensaje": "Este parto ya tiene un resultado registrado"
             }), 409
-        if parto["sexo_cria"] not in ("Hembra", "Macho"):
+
+        sexo_cria = datos.get("sexo_cria", parto["sexo_cria"])
+        if sexo_cria not in ("Hembra", "Macho"):
             return jsonify({
                 "ok": False,
-                "mensaje": "El parto no tiene un sexo válido para la cría"
+                "mensaje": "Seleccione el sexo del ternero"
             }), 400
-        if cursor.execute(
+
+        fecha_nacimiento = datos.get("fecha_nacimiento", parto["fecha_parto"])
+        try:
+            fecha_nacimiento = date.fromisoformat(
+                fecha_nacimiento
+            ).isoformat()
+        except (TypeError, ValueError):
+            return jsonify({
+                "ok": False,
+                "mensaje": "La fecha de nacimiento no es válida"
+            }), 400
+
+        if resultado_cria == "Vivo" and cursor.execute(
             "SELECT 1 FROM animales WHERE arete = ?",
             (arete_cria,)
         ).fetchone():
@@ -965,55 +999,82 @@ def registrar_cria_parto(parto_id):
                 "mensaje": "Ese arete ya está registrado"
             }), 400
 
-        madre = cursor.execute(
-            "SELECT raza, finca_id FROM animales WHERE arete = ?",
-            (parto["arete"],)
-        ).fetchone()
-        if madre is None:
-            return jsonify({
-                "ok": False,
-                "mensaje": "No se encontró la madre del parto"
-            }), 400
+        madre = None
+        if resultado_cria == "Vivo":
+            madre = cursor.execute(
+                "SELECT raza, finca_id FROM animales WHERE arete = ?",
+                (parto["arete"],)
+            ).fetchone()
+            if madre is None:
+                return jsonify({
+                    "ok": False,
+                    "mensaje": "No se encontró la madre del parto"
+                }), 400
 
-        arete_padre = (parto["arete_padre_cria"] or "").strip()
-        cursor.execute(
-            """
-            INSERT INTO animales (
-                arete, raza, sexo, fecha_nacimiento,
-                observaciones, estado, color, arete_madre, arete_padre,
-                color_pelaje, etapa, finca_id
+        if resultado_cria == "Vivo":
+            arete_padre = (parto["arete_padre_cria"] or "").strip()
+            cursor.execute(
+                """
+                INSERT INTO animales (
+                    arete, raza, sexo, fecha_nacimiento,
+                    observaciones, estado, color, arete_madre, arete_padre,
+                    color_pelaje, etapa, finca_id
+                )
+                VALUES (?, ?, ?, ?, '', 'Activo', '', ?, ?, '', 'Cría', ?)
+                """,
+                (
+                    arete_cria,
+                    madre["raza"] or "",
+                    sexo_cria,
+                    fecha_nacimiento,
+                    parto["arete"],
+                    arete_padre,
+                    madre["finca_id"]
+                )
             )
-            VALUES (?, ?, ?, ?, '', 'Activo', '', ?, ?, '', 'Cría', ?)
-            """,
-            (
-                arete_cria,
-                madre["raza"] or "",
-                parto["sexo_cria"],
-                parto["fecha_parto"],
-                parto["arete"],
-                arete_padre,
-                madre["finca_id"]
-            )
-        )
+
         cursor.execute(
             """
             UPDATE partos
-            SET arete_cria = ?
+            SET arete_cria = ?, fecha_parto = ?, sexo_cria = ?,
+                resultado_cria = ?
             WHERE id = ?
               AND COALESCE(TRIM(arete_cria), '') = ''
+              AND resultado_cria = 'Pendiente'
             """,
-            (arete_cria, parto_id)
+            (
+                arete_cria if resultado_cria == "Vivo" else None,
+                fecha_nacimiento,
+                sexo_cria,
+                resultado_cria,
+                parto_id
+            )
         )
         if cursor.rowcount != 1:
             conexion.rollback()
             return jsonify({
                 "ok": False,
-                "mensaje": "Este parto ya tiene un ternero registrado"
+                "mensaje": "Este parto ya tiene un resultado registrado"
             }), 409
+
+        cursor.execute(
+            """
+            UPDATE animales
+            SET ultima_fecha_parto = (
+                SELECT MAX(fecha_parto) FROM partos WHERE arete = ?
+            )
+            WHERE arete = ?
+            """,
+            (parto["arete"], parto["arete"])
+        )
         conexion.commit()
         return jsonify({
             "ok": True,
-            "mensaje": "Ternero registrado en Mis Animales > Terneros"
+            "mensaje": (
+                "Ternero registrado en Mis Animales > Terneros"
+                if resultado_cria == "Vivo"
+                else "Parto registrado como cría que no sobrevivió; no se creó un animal"
+            )
         }), 201
     except sqlite3.IntegrityError:
         if conexion is not None:

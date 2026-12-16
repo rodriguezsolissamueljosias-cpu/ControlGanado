@@ -599,6 +599,10 @@ class PalpacionesAlertasTests(unittest.TestCase):
         self.assertEqual(ternero["identificacion_padre"], "PADRE-1")
         self.assertEqual(ternero["raza_padre"], "Hereford")
         self.assertEqual(
+            self.cliente.get("/partos").get_json()[0]["resultado_cria"],
+            "Vivo"
+        )
+        self.assertEqual(
             self.cliente.post(
                 f"/partos/{parto['id']}/cria",
                 json={"arete": "OTRA-TERNERA"},
@@ -633,3 +637,74 @@ class PalpacionesAlertasTests(unittest.TestCase):
         cria = next(animal for animal in self.cliente.get("/animales").get_json()
                     if animal["arete"] == "CRIA-1")
         self.assertEqual(cria["raza"], "Criolla")
+
+    def test_registrar_nacimiento_actualiza_sexo_y_fecha_del_parto(self):
+        self.agregar_animal("MADRE")
+        respuesta_parto = self.cliente.post("/partos", json={
+            "arete": "MADRE",
+            "fecha_parto": date.today().isoformat(),
+            "sexo_cria": "Hembra",
+        })
+        self.assertEqual(respuesta_parto.status_code, 201)
+        parto = self.cliente.get("/partos").get_json()[0]
+        fecha_nacimiento = (date.today() - timedelta(days=1)).isoformat()
+
+        respuesta = self.cliente.post(
+            f"/partos/{parto['id']}/resultado",
+            json={
+                "arete": "TERNERO-1",
+                "sexo_cria": "Macho",
+                "fecha_nacimiento": fecha_nacimiento,
+                "resultado_cria": "Vivo",
+            },
+        )
+
+        self.assertEqual(respuesta.status_code, 201)
+        ternero = next(
+            animal for animal in self.cliente.get("/animales").get_json()
+            if animal["arete"] == "TERNERO-1"
+        )
+        self.assertEqual(ternero["sexo"], "Macho")
+        self.assertEqual(ternero["fecha_nacimiento"], fecha_nacimiento)
+        parto_actualizado = self.cliente.get("/partos").get_json()[0]
+        self.assertEqual(parto_actualizado["fecha_parto"], fecha_nacimiento)
+        self.assertEqual(parto_actualizado["resultado_cria"], "Vivo")
+
+    def test_registrar_cria_que_no_sobrevivio_cierra_parto_sin_crear_animal(self):
+        self.agregar_animal("MADRE")
+        respuesta_parto = self.cliente.post("/partos", json={
+            "arete": "MADRE",
+            "fecha_parto": date.today().isoformat(),
+            "sexo_cria": "Hembra",
+        })
+        self.assertEqual(respuesta_parto.status_code, 201)
+        parto = self.cliente.get("/partos").get_json()[0]
+
+        respuesta = self.cliente.post(
+            f"/partos/{parto['id']}/resultado",
+            json={
+                "sexo_cria": "Hembra",
+                "fecha_nacimiento": date.today().isoformat(),
+                "resultado_cria": "No sobrevivió",
+            },
+        )
+
+        self.assertEqual(respuesta.status_code, 201)
+        self.assertEqual(
+            [animal["arete"] for animal in self.cliente.get("/animales").get_json()],
+            ["MADRE"],
+        )
+        parto_actualizado = self.cliente.get("/partos").get_json()[0]
+        self.assertEqual(parto_actualizado["resultado_cria"], "No sobrevivió")
+        self.assertIsNone(parto_actualizado["arete_cria"])
+        self.assertEqual(
+            self.cliente.post(
+                f"/partos/{parto['id']}/resultado",
+                json={
+                    "sexo_cria": "Hembra",
+                    "fecha_nacimiento": date.today().isoformat(),
+                    "resultado_cria": "No sobrevivió",
+                },
+            ).status_code,
+            409,
+        )
