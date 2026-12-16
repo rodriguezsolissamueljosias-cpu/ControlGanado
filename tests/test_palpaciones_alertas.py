@@ -57,44 +57,7 @@ class PalpacionesAlertasTests(unittest.TestCase):
         finally:
             conexion.close()
 
-    def test_celo_postparto_se_alerta_entre_18_y_22_dias(self):
-        hoy = date.today()
-        conexion = sqlite3.connect(self.ruta_db)
-        try:
-            conexion.executemany(
-                """
-                INSERT INTO animales (
-                    arete, sexo, etapa, finca_id, ultima_fecha_parto
-                )
-                VALUES (?, 'Hembra', 'Ganado', 1, ?)
-                """,
-                (
-                    ("POST-PARTO-18", (hoy - timedelta(days=18)).isoformat()),
-                    ("POST-PARTO-22", (hoy - timedelta(days=22)).isoformat()),
-                    ("POST-PARTO-17", (hoy - timedelta(days=17)).isoformat()),
-                    ("POST-PARTO-23", (hoy - timedelta(days=23)).isoformat()),
-                )
-            )
-            conexion.commit()
-        finally:
-            conexion.close()
-
-        alertas = self.cliente.get("/alertas").get_json()
-        alertas_celo_postparto = [
-            alerta
-            for alerta in alertas
-            if alerta["tipo"] == "celo"
-            and alerta["arete"].startswith("POST-PARTO")
-        ]
-
-        self.assertEqual(
-            {alerta["arete"] for alerta in alertas_celo_postparto},
-            {"POST-PARTO-18", "POST-PARTO-22"}
-        )
-        for alerta in alertas_celo_postparto:
-            self.assertIn("Debe entrar o está en celo", alerta["mensaje"])
-
-    def test_alertas_incluyen_palpar_celo_y_parto_sin_alertar_registros_recientes(self):
+    def test_alertas_incluyen_palpacion_y_parto_sin_alertar_registros_recientes(self):
         self.agregar_animal("A-1")
         self.agregar_animal("B-2")
         self.agregar_animal("C-3")
@@ -109,10 +72,6 @@ class PalpacionesAlertasTests(unittest.TestCase):
         hoy = date.today()
         conexion = sqlite3.connect(self.ruta_db)
         try:
-            conexion.execute(
-                "INSERT INTO celos (arete, fecha_celo) VALUES (?, ?)",
-                ("A-1", (hoy - timedelta(days=20)).isoformat())
-            )
             conexion.execute(
                 """
                 INSERT INTO gestaciones (
@@ -209,95 +168,154 @@ class PalpacionesAlertasTests(unittest.TestCase):
         )
         self.assertIn("Secado pendiente", secados[0]["mensaje"])
 
-    def test_alerta_primer_celo_al_cumplir_18_meses_y_no_lo_repite(self):
-        fecha_nacimiento = app_module._sumar_meses(date.today(), -18)
-        fecha_futura = fecha_nacimiento + timedelta(days=1)
+    def test_alerta_celo_postparto_empieza_a_los_22_dias_y_se_repite_por_ciclo(self):
+        hoy = date.today()
+        casos = (
+            ("POSTPARTO-21", 21),
+            ("POSTPARTO-22", 22),
+            ("POSTPARTO-30", 30),
+            ("POSTPARTO-43", 43),
+            ("POSTPARTO-PREÑADA", 22),
+        )
         conexion = sqlite3.connect(self.ruta_db)
         try:
             conexion.executemany(
                 """
                 INSERT INTO animales (
-                    arete, sexo, fecha_nacimiento, etapa, finca_id
+                    arete, sexo, etapa, finca_id, ultima_fecha_parto
                 )
-                VALUES (?, ?, ?, ?, ?)
+                VALUES (?, 'Hembra', 'Ganado', 1, ?)
                 """,
                 (
-                    (
-                        "HEMBRA-18",
-                        "Hembra",
-                        fecha_nacimiento.isoformat(),
-                        "Cría",
-                        0,
-                    ),
-                    (
-                        "HEMBRA-FUTURA",
-                        "Hembra",
-                        fecha_futura.isoformat(),
-                        "Cría",
-                        0,
-                    ),
-                    (
-                        "MACHO-18",
-                        "Macho",
-                        fecha_nacimiento.isoformat(),
-                        "Cría",
-                        0,
-                    ),
-                    (
-                        "VENDIDA-18",
-                        "Hembra",
-                        fecha_nacimiento.isoformat(),
-                        "Vendido",
-                        0,
-                    ),
-                    (
-                        "CELO-REGISTRADO",
-                        "Hembra",
-                        fecha_nacimiento.isoformat(),
-                        "Ganado",
-                        0,
-                    ),
+                    (arete, (hoy - timedelta(days=dias)).isoformat())
+                    for arete, dias in casos
                 ),
             )
             conexion.execute(
-                "INSERT INTO celos (arete, fecha_celo) VALUES (?, ?)",
-                (
-                    "CELO-REGISTRADO",
-                    (date.today() - timedelta(days=30)).isoformat(),
-                ),
+                """
+                INSERT INTO gestaciones (
+                    arete, fecha_monta, fecha_probable_parto, estado
+                )
+                VALUES (?, ?, ?, 'Activa')
+                """,
+                ("POSTPARTO-PREÑADA", hoy.isoformat(), hoy.isoformat()),
             )
             conexion.commit()
         finally:
             conexion.close()
 
-        respuesta = self.cliente.get("/alertas?finca_id=0")
-        tipos = {alerta["tipo"] for alerta in respuesta.get_json()}
-        self.assertEqual(respuesta.status_code, 200)
-        self.assertNotIn("primer_celo", tipos)
+        avisos = [
+            alerta for alerta in self.cliente.get("/alertas").get_json()
+            if alerta["tipo"] == "celo_postparto"
+        ]
+        por_arete = {alerta["arete"]: alerta for alerta in avisos}
+        self.assertEqual(
+            set(por_arete),
+            {"POSTPARTO-22", "POSTPARTO-30", "POSTPARTO-43"},
+        )
+        self.assertEqual(por_arete["POSTPARTO-22"]["dias"], 0)
+        self.assertEqual(por_arete["POSTPARTO-43"]["dias"], 0)
+        self.assertEqual(por_arete["POSTPARTO-30"]["dias"], -8)
 
-    def test_descarta_alertas_sin_eliminar_el_animal(self):
-        fecha_nacimiento = app_module._sumar_meses(date.today(), -18)
+    def test_alerta_novilla_al_cumplir_18_meses(self):
+        hoy = date.today()
+        nacimiento_18_meses = app_module._sumar_meses(hoy, -18)
+        nacimiento_17_meses = app_module._sumar_meses(hoy, -17)
+        conexion = sqlite3.connect(self.ruta_db)
+        try:
+            conexion.executemany(
+                """
+                INSERT INTO animales (
+                    arete, sexo, fecha_nacimiento, etapa, arete_madre, finca_id
+                )
+                VALUES (?, ?, ?, ?, ?, 1)
+                """,
+                (
+                    (
+                        "NOVILLA-18",
+                        "Hembra",
+                        nacimiento_18_meses.isoformat(),
+                        "Cría",
+                        "MADRE",
+                    ),
+                    (
+                        "NOVILLA-FUTURA",
+                        "Hembra",
+                        nacimiento_17_meses.isoformat(),
+                        "Cría",
+                        "MADRE",
+                    ),
+                    (
+                        "MACHO-18",
+                        "Macho",
+                        nacimiento_18_meses.isoformat(),
+                        "Cría",
+                        "MADRE",
+                    ),
+                    (
+                        "NOVILLA-VENDIDA",
+                        "Hembra",
+                        nacimiento_18_meses.isoformat(),
+                        "Vendido",
+                        "MADRE",
+                    ),
+                    (
+                        "NOVILLA-PREÑADA",
+                        "Hembra",
+                        nacimiento_18_meses.isoformat(),
+                        "Cría",
+                        "MADRE",
+                    ),
+                ),
+            )
+            conexion.execute(
+                """
+                INSERT INTO gestaciones (
+                    arete, fecha_monta, fecha_probable_parto, estado
+                )
+                VALUES (?, ?, ?, 'Confirmada')
+                """,
+                ("NOVILLA-PREÑADA", hoy.isoformat(), hoy.isoformat()),
+            )
+            conexion.commit()
+        finally:
+            conexion.close()
+
+        avisos = [
+            alerta for alerta in self.cliente.get("/alertas").get_json()
+            if alerta["tipo"] == "primer_celo"
+        ]
+        self.assertEqual([alerta["arete"] for alerta in avisos], ["NOVILLA-18"])
+        self.assertEqual(avisos[0]["fecha"], hoy.isoformat())
+
+    def test_descarta_alertas_sin_eliminar_el_animal_ni_crear_alertas_de_celo(self):
+        hoy = date.today()
         conexion = sqlite3.connect(self.ruta_db)
         try:
             conexion.execute(
                 """
                 INSERT INTO animales (
-                    arete, sexo, fecha_nacimiento, etapa, finca_id
+                    arete, sexo, etapa, finca_id, ultima_fecha_parto
                 )
-                VALUES (?, 'Hembra', ?, 'Ganado', 1)
+                VALUES (?, 'Hembra', 'Ganado', 1, ?)
                 """,
-                ("DESCARTAR-18", fecha_nacimiento.isoformat()),
+                ("DESCARTAR-18", (hoy - timedelta(days=18)).isoformat()),
             )
-            conexion.commit()
-        finally:
-            conexion.close()
-
-        conexion = sqlite3.connect(self.ruta_db)
-        try:
             conexion.execute(
-                "UPDATE animales SET ultima_fecha_parto = ? "
-                "WHERE arete = ?",
-                ((date.today() - timedelta(days=18)).isoformat(), "DESCARTAR-18"),
+                """
+                INSERT INTO gestaciones (
+                    arete, fecha_monta, fecha_probable_parto, estado
+                )
+                VALUES (?, ?, ?, 'Activa')
+                """,
+                ("DESCARTAR-18", hoy.isoformat(), hoy.isoformat()),
+            )
+            conexion.execute(
+                """
+                INSERT INTO palpaciones (arete, fecha, resultado)
+                VALUES (?, ?, 'Preñada')
+                """,
+                ("DESCARTAR-18", hoy.isoformat()),
             )
             conexion.commit()
         finally:
@@ -306,9 +324,9 @@ class PalpacionesAlertasTests(unittest.TestCase):
         alertas = self.cliente.get("/alertas").get_json()
         alerta = next(
             item for item in alertas
-            if item["tipo"] == "celo"
+            if item["tipo"] == "parto"
         )
-        self.assertIn("parto", alerta["mensaje"].lower())
+        self.assertNotIn("celo", {item["tipo"] for item in alertas})
         respuesta = self.cliente.post(
             "/alertas/descartar",
             json={"ids": [alerta["id"]]},
@@ -316,11 +334,6 @@ class PalpacionesAlertasTests(unittest.TestCase):
 
         self.assertEqual(respuesta.status_code, 200)
         self.assertEqual(respuesta.get_json()["cantidad"], 1)
-        alertas_restantes = self.cliente.get("/alertas").get_json()
-        self.assertNotIn(
-            "celo",
-            {alerta["tipo"] for alerta in alertas_restantes}
-        )
         conexion = sqlite3.connect(self.ruta_db)
         try:
             existe = conexion.execute(
@@ -437,30 +450,40 @@ class PalpacionesAlertasTests(unittest.TestCase):
         self.assertEqual(self.cliente.get("/palpaciones").get_json(), [])
         self.assertEqual(no_encontrada.status_code, 404)
 
-    def test_pronostico_de_celo_conserva_ciclo_y_ventana_estimados(self):
-        self.agregar_animal("A-1")
-        fecha_celo = date.today() - timedelta(days=5)
+    def test_modulo_celos_ya_no_existe(self):
+        conexion = sqlite3.connect(self.ruta_db)
+        try:
+            conexion.execute("""
+                CREATE TABLE celos (
+                    id INTEGER PRIMARY KEY,
+                    arete TEXT NOT NULL,
+                    fecha_celo TEXT NOT NULL
+                )
+            """)
+            conexion.execute(
+                "INSERT INTO celos (arete, fecha_celo) VALUES (?, ?)",
+                ("A-1", date.today().isoformat()),
+            )
+            conexion.commit()
+        finally:
+            conexion.close()
 
-        respuesta = self.cliente.post("/celos", json={
-            "arete": "A-1",
-            "fecha_celo": fecha_celo.isoformat(),
-        })
-        self.assertEqual(respuesta.status_code, 201)
+        database.crear_base_datos()
 
-        celos = self.cliente.get("/celos").get_json()
-        self.assertEqual(len(celos), 1)
+        self.assertEqual(self.cliente.get("/celos").status_code, 404)
         self.assertEqual(
-            celos[0]["ventana_inicio"],
-            (fecha_celo + timedelta(days=18)).isoformat()
+            self.cliente.post("/celos", json={}).status_code,
+            405,
         )
-        self.assertEqual(
-            celos[0]["proximo_celo"],
-            (fecha_celo + timedelta(days=21)).isoformat()
-        )
-        self.assertEqual(
-            celos[0]["ventana_fin"],
-            (fecha_celo + timedelta(days=24)).isoformat()
-        )
+        conexion = sqlite3.connect(self.ruta_db)
+        try:
+            tabla = conexion.execute(
+                "SELECT 1 FROM sqlite_master "
+                "WHERE type = 'table' AND name = 'celos'"
+            ).fetchone()
+        finally:
+            conexion.close()
+        self.assertIsNone(tabla)
 
     def test_sumar_meses_ajusta_al_ultimo_dia_del_mes(self):
         self.assertEqual(
@@ -499,8 +522,23 @@ class PalpacionesAlertasTests(unittest.TestCase):
         self.assertEqual(por_arete["ATRASADA"]["dias_restantes"], -5)
         self.assertEqual(por_arete["FUTURA"]["dias_restantes"], 25)
 
-    def test_registrar_parto_rechaza_fecha_invalida_y_finaliza_gestacion(self):
+    def test_registrar_nacimiento_relaciona_ternero_con_parto_y_padres(self):
         self.agregar_animal("A-1")
+        conexion = sqlite3.connect(self.ruta_db)
+        try:
+            conexion.execute(
+                "UPDATE animales SET raza = 'Angus' WHERE arete = 'A-1'"
+            )
+            conexion.execute(
+                """
+                INSERT INTO animales (arete, raza, sexo, etapa, finca_id)
+                VALUES ('PADRE-1', 'Hereford', 'Macho', 'Ganado', 1)
+                """
+            )
+            conexion.commit()
+        finally:
+            conexion.close()
+
         fecha_monta = (date.today() - timedelta(days=283)).isoformat()
         respuesta_gestacion = self.cliente.post("/gestaciones", json={
             "arete": "A-1",
@@ -513,19 +551,62 @@ class PalpacionesAlertasTests(unittest.TestCase):
         respuesta_invalida = self.cliente.post("/partos", json={
             "arete": "A-1",
             "fecha_parto": "no-es-una-fecha",
+            "sexo_cria": "Hembra",
         })
         self.assertEqual(respuesta_invalida.status_code, 400)
+
+        respuesta_sin_sexo = self.cliente.post("/partos", json={
+            "arete": "A-1",
+            "fecha_parto": date.today().isoformat(),
+        })
+        self.assertEqual(respuesta_sin_sexo.status_code, 400)
 
         respuesta_parto = self.cliente.post("/partos", json={
             "arete": "A-1",
             "gestacion_id": gestacion["id"],
             "fecha_parto": date.today().isoformat(),
+            "sexo_cria": "Hembra",
+            "arete_padre_cria": "PADRE-1",
         })
         self.assertEqual(respuesta_parto.status_code, 201)
-        self.assertEqual(len(self.cliente.get("/partos").get_json()), 1)
+        parto = self.cliente.get("/partos").get_json()[0]
+        self.assertIsNone(parto["arete_cria"])
+        self.assertEqual(parto["arete_padre_cria"], "PADRE-1")
         self.assertEqual(self.cliente.get("/partos/proximos").get_json(), [])
+        self.assertEqual(len(self.cliente.get("/animales").get_json()), 2)
 
-    def test_parto_actualiza_cria_existente_con_raza_calificada(self):
+        respuesta_sin_arete = self.cliente.post(
+            f"/partos/{parto['id']}/cria",
+            json={},
+        )
+        self.assertEqual(respuesta_sin_arete.status_code, 400)
+        respuesta_cria = self.cliente.post(
+            f"/partos/{parto['id']}/cria",
+            json={"arete": "TERNERA-1"},
+        )
+        self.assertEqual(respuesta_cria.status_code, 201)
+        ternero = next(
+            animal for animal in self.cliente.get("/animales").get_json()
+            if animal["arete"] == "TERNERA-1"
+        )
+        self.assertEqual(ternero["raza"], "Angus")
+        self.assertEqual(ternero["sexo"], "Hembra")
+        self.assertEqual(ternero["arete_madre"], "A-1")
+        self.assertEqual(ternero["arete_padre"], "PADRE-1")
+        self.assertEqual(ternero["fecha_nacimiento"], date.today().isoformat())
+        self.assertEqual(ternero["identificacion_madre"], "A-1")
+        self.assertEqual(ternero["raza_madre"], "Angus")
+        self.assertEqual(ternero["identificacion_padre"], "PADRE-1")
+        self.assertEqual(ternero["raza_padre"], "Hereford")
+        self.assertEqual(
+            self.cliente.post(
+                f"/partos/{parto['id']}/cria",
+                json={"arete": "OTRA-TERNERA"},
+            ).status_code,
+            409,
+        )
+
+    def test_registrar_cria_rechaza_un_arete_ya_existente(self):
         self.agregar_animal("MADRE")
         respuesta_cria = self.cliente.post("/animales", json={
             "arete": "CRIA-1",
@@ -536,17 +617,19 @@ class PalpacionesAlertasTests(unittest.TestCase):
         })
         self.assertEqual(respuesta_cria.status_code, 200)
 
-        respuesta = self.cliente.post("/partos", json={
+        respuesta_parto = self.cliente.post("/partos", json={
             "arete": "MADRE",
             "fecha_parto": date.today().isoformat(),
             "sexo_cria": "Hembra",
-            "arete_cria": "CRIA-1",
         })
+        self.assertEqual(respuesta_parto.status_code, 201)
+        parto = self.cliente.get("/partos").get_json()[0]
 
-        self.assertEqual(respuesta.status_code, 201)
-        cria = next(
-            animal for animal in self.cliente.get("/animales").get_json()
-            if animal["arete"] == "CRIA-1"
+        respuesta = self.cliente.post(
+            f"/partos/{parto['id']}/cria",
+            json={"arete": "CRIA-1"},
         )
+        self.assertEqual(respuesta.status_code, 400)
+        cria = next(animal for animal in self.cliente.get("/animales").get_json()
+                    if animal["arete"] == "CRIA-1")
         self.assertEqual(cria["raza"], "Criolla")
-        self.assertEqual(cria["arete_madre"], "MADRE")

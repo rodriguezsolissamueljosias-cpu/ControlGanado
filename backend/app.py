@@ -18,6 +18,9 @@ except ImportError:
 app = Flask(__name__)
 INTERVALO_PALPACION_MESES = 3
 MESES_ANTES_PARTO_PARA_SECADO = 2
+DIAS_PRIMER_CELO_POSTPARTO = 22
+DIAS_CICLO_CELO = 21
+MESES_PRIMER_CELO_NOVILLA = 18
 FRONTEND_DIR = (
     Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent.parent))
     / "frontend"
@@ -178,10 +181,16 @@ def listar_animales():
 
     cursor.execute("""
         SELECT a.*,
+            madre.arete AS identificacion_madre,
+            madre.raza AS raza_madre,
+            padre.arete AS identificacion_padre,
+            padre.raza AS raza_padre,
             COALESCE(a.partos_anteriores, 0) + (
                 SELECT COUNT(*) FROM partos p WHERE p.arete = a.arete
             ) AS partos
         FROM animales a
+        LEFT JOIN animales madre ON madre.arete = a.arete_madre
+        LEFT JOIN animales padre ON padre.arete = a.arete_padre
         WHERE (CAST(? AS INTEGER) IS NULL OR a.finca_id = ?)
         ORDER BY a.id DESC
     """, (finca_id, finca_id))
@@ -837,7 +846,20 @@ def registrar_parto():
                     "mensaje": "La gestación seleccionada no corresponde al animal"
                 }), 400
 
-        arete_cria_solicitado = (datos.get("arete_cria") or "").strip()
+        sexo_cria = datos.get("sexo_cria")
+        if sexo_cria not in ("Hembra", "Macho"):
+            return jsonify({
+                "ok": False,
+                "mensaje": "Seleccione el sexo del ternero"
+            }), 400
+
+        arete_padre_cria = datos.get("arete_padre_cria", "")
+        if not isinstance(arete_padre_cria, str):
+            return jsonify({
+                "ok": False,
+                "mensaje": "El arete del padre no es válido"
+            }), 400
+        arete_padre_cria = arete_padre_cria.strip()
 
         cursor.execute("""
         INSERT INTO partos (
@@ -845,7 +867,7 @@ def registrar_parto():
             gestacion_id,
             fecha_parto,
             sexo_cria,
-            arete_cria,
+            arete_padre_cria,
             observaciones
         )
         VALUES (?, ?, ?, ?, ?, ?)
@@ -853,8 +875,8 @@ def registrar_parto():
             arete,
             gestacion_id,
             fecha_parto,
-            datos.get("sexo_cria", ""),
-            arete_cria_solicitado,
+            sexo_cria,
+            arete_padre_cria,
             ""
         ))
 
@@ -870,69 +892,6 @@ def registrar_parto():
             (fecha_parto, arete, fecha_parto)
         )
 
-        sexo_cria = (datos.get("sexo_cria") or "").strip()
-        if sexo_cria in ("Hembra", "Macho"):
-            arete_cria = arete_cria_solicitado
-            if not arete_cria:
-                base_arete_cria = (
-                    f"{arete}-C-{fecha_parto.replace('-', '')}"
-                )
-                arete_cria = base_arete_cria
-                consecutivo = 1
-                while cursor.execute(
-                    "SELECT 1 FROM animales WHERE arete = ?",
-                    (arete_cria,)
-                ).fetchone():
-                    arete_cria = f"{base_arete_cria}-{consecutivo}"
-                    consecutivo += 1
-
-            cursor.execute(
-                """
-                UPDATE partos
-                SET arete_cria = ?
-                WHERE id = (
-                    SELECT id FROM partos
-                    WHERE arete = ? AND fecha_parto = ?
-                    ORDER BY id DESC
-                    LIMIT 1
-                )
-                """,
-                (arete_cria, arete, fecha_parto)
-            )
-            cursor.execute(
-                """
-                INSERT INTO animales AS animal (
-                    arete, raza, sexo, fecha_nacimiento,
-                    observaciones, estado, color, arete_madre, arete_padre,
-                    color_pelaje, etapa, finca_id
-                )
-                VALUES (?, '', ?, ?, '', 'Activo', '', ?, ?, '', 'Cría', ?)
-                ON CONFLICT(arete) DO UPDATE SET
-                    sexo = CASE
-                        WHEN excluded.sexo <> '' THEN excluded.sexo
-                        ELSE animal.sexo
-                    END,
-                    fecha_nacimiento = CASE
-                        WHEN excluded.fecha_nacimiento <> '' THEN excluded.fecha_nacimiento
-                        ELSE animal.fecha_nacimiento
-                    END,
-                    arete_madre = excluded.arete_madre,
-                    arete_padre = CASE
-                        WHEN excluded.arete_padre <> '' THEN excluded.arete_padre
-                        ELSE animal.arete_padre
-                    END,
-                    finca_id = excluded.finca_id
-                """,
-                (
-                    arete_cria,
-                    sexo_cria,
-                    fecha_parto,
-                    arete,
-                    (datos.get("arete_padre_cria") or "").strip(),
-                    animal[2]
-                )
-            )
-
         if gestacion_id:
             cursor.execute(
                 "UPDATE gestaciones SET estado = 'Finalizada' WHERE id = ?",
@@ -946,6 +905,123 @@ def registrar_parto():
             "mensaje": "Parto registrado correctamente"
         }), 201
 
+    except Exception as error:
+        if conexion is not None:
+            conexion.rollback()
+        return jsonify({
+            "ok": False,
+            "mensaje": str(error)
+        }), 500
+    finally:
+        if conexion is not None:
+            conexion.close()
+
+
+@app.route("/partos/<int:parto_id>/cria", methods=["POST"])
+def registrar_cria_parto(parto_id):
+    conexion = None
+    try:
+        datos = request.get_json(silent=True) or {}
+        arete_cria = datos.get("arete")
+        if not isinstance(arete_cria, str) or not arete_cria.strip():
+            return jsonify({
+                "ok": False,
+                "mensaje": "Ingrese el número de arete del ternero"
+            }), 400
+        arete_cria = arete_cria.strip()
+
+        conexion = conectar_base_datos(DB_PATH)
+        cursor = conexion.cursor()
+        parto = cursor.execute(
+            """
+            SELECT id, arete, fecha_parto, sexo_cria, arete_padre_cria,
+                   arete_cria
+            FROM partos
+            WHERE id = ?
+            """,
+            (parto_id,)
+        ).fetchone()
+        if parto is None:
+            return jsonify({
+                "ok": False,
+                "mensaje": "Registro de parto no encontrado"
+            }), 404
+        if (parto["arete_cria"] or "").strip():
+            return jsonify({
+                "ok": False,
+                "mensaje": "Este parto ya tiene un ternero registrado"
+            }), 409
+        if parto["sexo_cria"] not in ("Hembra", "Macho"):
+            return jsonify({
+                "ok": False,
+                "mensaje": "El parto no tiene un sexo válido para la cría"
+            }), 400
+        if cursor.execute(
+            "SELECT 1 FROM animales WHERE arete = ?",
+            (arete_cria,)
+        ).fetchone():
+            return jsonify({
+                "ok": False,
+                "mensaje": "Ese arete ya está registrado"
+            }), 400
+
+        madre = cursor.execute(
+            "SELECT raza, finca_id FROM animales WHERE arete = ?",
+            (parto["arete"],)
+        ).fetchone()
+        if madre is None:
+            return jsonify({
+                "ok": False,
+                "mensaje": "No se encontró la madre del parto"
+            }), 400
+
+        arete_padre = (parto["arete_padre_cria"] or "").strip()
+        cursor.execute(
+            """
+            INSERT INTO animales (
+                arete, raza, sexo, fecha_nacimiento,
+                observaciones, estado, color, arete_madre, arete_padre,
+                color_pelaje, etapa, finca_id
+            )
+            VALUES (?, ?, ?, ?, '', 'Activo', '', ?, ?, '', 'Cría', ?)
+            """,
+            (
+                arete_cria,
+                madre["raza"] or "",
+                parto["sexo_cria"],
+                parto["fecha_parto"],
+                parto["arete"],
+                arete_padre,
+                madre["finca_id"]
+            )
+        )
+        cursor.execute(
+            """
+            UPDATE partos
+            SET arete_cria = ?
+            WHERE id = ?
+              AND COALESCE(TRIM(arete_cria), '') = ''
+            """,
+            (arete_cria, parto_id)
+        )
+        if cursor.rowcount != 1:
+            conexion.rollback()
+            return jsonify({
+                "ok": False,
+                "mensaje": "Este parto ya tiene un ternero registrado"
+            }), 409
+        conexion.commit()
+        return jsonify({
+            "ok": True,
+            "mensaje": "Ternero registrado en Mis Animales > Terneros"
+        }), 201
+    except sqlite3.IntegrityError:
+        if conexion is not None:
+            conexion.rollback()
+        return jsonify({
+            "ok": False,
+            "mensaje": "El arete ya está registrado o el parto ya tiene ternero"
+        }), 409
     except Exception as error:
         if conexion is not None:
             conexion.rollback()
@@ -995,112 +1071,6 @@ def eliminar_parto(parto_id):
     return jsonify({
         "ok": True,
         "mensaje": "Registro de parto eliminado. La cría, si fue creada, sigue en Mis Animales."
-    })
-
-
-@app.route("/celos", methods=["GET"])
-def listar_celos():
-    finca_id = _finca_id_consultada()
-    if finca_id is False:
-        return jsonify({
-            "ok": False,
-            "mensaje": "La finca solicitada no es válida"
-        }), 400
-
-    conexion = conectar_base_datos(DB_PATH)
-    cursor = conexion.cursor()
-    cursor.execute("""
-        SELECT c.*, a.raza
-        FROM celos c
-        LEFT JOIN animales a ON a.arete = c.arete
-        WHERE (CAST(? AS INTEGER) IS NULL OR a.finca_id = ?)
-        ORDER BY c.fecha_celo DESC
-    """, (finca_id, finca_id))
-    celos = [dict(fila) for fila in cursor.fetchall()]
-    conexion.close()
-
-    hoy = date.today()
-    for celo in celos:
-        try:
-            fecha = date.fromisoformat(celo["fecha_celo"])
-        except ValueError:
-            continue
-        celo["proximo_celo"] = (fecha + timedelta(days=21)).isoformat()
-        celo["ventana_inicio"] = (fecha + timedelta(days=18)).isoformat()
-        celo["ventana_fin"] = (fecha + timedelta(days=24)).isoformat()
-        celo["dias_restantes"] = (
-            date.fromisoformat(celo["proximo_celo"]) - hoy
-        ).days
-
-    return jsonify(celos)
-
-
-@app.route("/celos", methods=["POST"])
-def registrar_celo():
-    datos = request.get_json(silent=True) or {}
-    arete = datos.get("arete")
-    fecha_celo = datos.get("fecha_celo")
-    if not arete or not fecha_celo:
-        return jsonify({
-            "ok": False,
-            "mensaje": "Complete el animal y la fecha del celo"
-        }), 400
-    try:
-        date.fromisoformat(fecha_celo)
-    except ValueError:
-        return jsonify({
-            "ok": False,
-            "mensaje": "La fecha del celo no es válida"
-        }), 400
-
-    conexion = conectar_base_datos(DB_PATH)
-    cursor = conexion.cursor()
-    animal = cursor.execute(
-        "SELECT etapa, sexo FROM animales WHERE arete = ?",
-        (arete,)
-    ).fetchone()
-    if animal is None:
-        conexion.close()
-        return jsonify({
-            "ok": False,
-            "mensaje": "El animal seleccionado no existe"
-        }), 400
-    if animal[0] != "Ganado" or animal[1] != "Hembra":
-        conexion.close()
-        return jsonify({
-            "ok": False,
-            "mensaje": "Solo las hembras incorporadas al ganado pueden registrar celos"
-        }), 400
-
-    cursor.execute(
-        "INSERT INTO celos (arete, fecha_celo, observaciones) "
-        "VALUES (?, ?, ?)",
-        (arete, fecha_celo, datos.get("observaciones", ""))
-    )
-    conexion.commit()
-    conexion.close()
-    return jsonify({
-        "ok": True,
-        "mensaje": "Celo registrado correctamente"
-    }), 201
-
-
-@app.route("/celos/<int:celo_id>", methods=["DELETE"])
-def eliminar_celo(celo_id):
-    conexion = conectar_base_datos(DB_PATH)
-    cursor = conexion.cursor()
-    cursor.execute("DELETE FROM celos WHERE id = ?", (celo_id,))
-    eliminados = cursor.rowcount
-    conexion.commit()
-    conexion.close()
-    if eliminados == 0:
-        return jsonify({
-            "ok": False,
-            "mensaje": "Celo no encontrado"
-        }), 404
-    return jsonify({
-        "ok": True,
-        "mensaje": "Celo eliminado"
     })
 
 
@@ -1314,29 +1284,82 @@ def _generar_alertas(finca_id):
         WHERE a.sexo = 'Hembra'
           AND a.etapa = 'Ganado'
           AND COALESCE(a.ultima_fecha_parto, '') != ''
+          AND NOT EXISTS (
+              SELECT 1
+              FROM gestaciones g
+              WHERE g.arete = a.arete
+                AND g.estado != 'Finalizada'
+          )
           AND (CAST(? AS INTEGER) IS NULL OR a.finca_id = ?)
     """, (finca_id, finca_id))
     for fila in cursor.fetchall():
-        arete = fila["arete"]
         try:
             fecha_parto = date.fromisoformat(fila["ultima_fecha_parto"])
         except (TypeError, ValueError):
             continue
 
-        inicio_celo = fecha_parto + timedelta(days=18)
-        fin_celo = fecha_parto + timedelta(days=22)
-        if inicio_celo <= hoy <= fin_celo:
-            fecha_objetivo = fecha_parto + timedelta(days=21)
-            dias = (fecha_objetivo - hoy).days
+        fecha_primer_aviso = fecha_parto + timedelta(
+            days=DIAS_PRIMER_CELO_POSTPARTO
+        )
+        if fecha_primer_aviso > hoy:
+            continue
+        ciclos_transcurridos = (
+            (hoy - fecha_primer_aviso).days // DIAS_CICLO_CELO
+        )
+        fecha_aviso = fecha_primer_aviso + timedelta(
+            days=ciclos_transcurridos * DIAS_CICLO_CELO
+        )
+        alertas.append({
+            "tipo": "celo_postparto",
+            "arete": fila["arete"],
+            "finca_id": fila["finca_id"],
+            "fecha": fecha_aviso.isoformat(),
+            "dias": (fecha_aviso - hoy).days,
+            "mensaje": (
+                "Han pasado 22 días desde el parto; revisar si la vaca "
+                "está en celo."
+            )
+        })
+
+    cursor.execute("""
+        SELECT a.arete, a.fecha_nacimiento, a.finca_id
+        FROM animales a
+        WHERE a.sexo = 'Hembra'
+          AND a.etapa != 'Vendido'
+          AND COALESCE(TRIM(a.arete_madre), '') != ''
+          AND COALESCE(a.fecha_nacimiento, '') != ''
+          AND NOT EXISTS (
+              SELECT 1
+              FROM gestaciones g
+              WHERE g.arete = a.arete
+                AND g.estado != 'Finalizada'
+          )
+          AND NOT EXISTS (
+              SELECT 1
+              FROM partos p
+              WHERE p.arete = a.arete
+          )
+          AND (CAST(? AS INTEGER) IS NULL OR a.finca_id = ?)
+    """, (finca_id, finca_id))
+    for fila in cursor.fetchall():
+        try:
+            fecha_nacimiento = date.fromisoformat(fila["fecha_nacimiento"])
+        except (TypeError, ValueError):
+            continue
+
+        fecha_primer_celo = _sumar_meses(
+            fecha_nacimiento,
+            MESES_PRIMER_CELO_NOVILLA
+        )
+        if fecha_primer_celo <= hoy:
             alertas.append({
-                "tipo": "celo",
-                "arete": arete,
+                "tipo": "primer_celo",
+                "arete": fila["arete"],
                 "finca_id": fila["finca_id"],
-                "fecha": fecha_objetivo.isoformat(),
-                "dias": dias,
+                "fecha": fecha_primer_celo.isoformat(),
+                "dias": (fecha_primer_celo - hoy).days,
                 "mensaje": (
-                    "Debe entrar o está en celo "
-                    f"después del parto del {fecha_parto.isoformat()}"
+                    "La novilla cumplió 18 meses; revisar si está en celo."
                 )
             })
 

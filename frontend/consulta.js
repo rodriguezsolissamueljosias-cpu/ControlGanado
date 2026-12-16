@@ -71,13 +71,12 @@ async function mostrarUbicacion(fincaId) {
     informacion.innerHTML = `<section class="panel"><h2>${escaparHTML(ubicacion.nombre)}</h2><p>Cargando información...</p></section>`;
 
     try {
-        const [animales, gestaciones, proximosPartos, partos, celos,
+        const [animales, gestaciones, proximosPartos, partos,
             palpaciones, vacunas] = await Promise.all([
             consultar("animales", fincaId),
             consultar("gestaciones", fincaId),
             consultar("partos/proximos", fincaId),
             consultar("partos", fincaId),
-            consultar("celos", fincaId),
             consultar("palpaciones", fincaId),
             consultar("vacunas", fincaId)
         ]);
@@ -112,13 +111,6 @@ async function mostrarUbicacion(fincaId) {
                 { campo: "fecha_parto", titulo: "Fecha" },
                 { campo: "arete_cria", titulo: "Cría" },
                 { campo: "sexo_cria", titulo: "Sexo de la cría" }
-            ])}
-            ${tabla("Celos y pronóstico", celos, [
-                { campo: "arete", titulo: "Arete" },
-                { campo: "fecha_celo", titulo: "Último celo" },
-                { campo: "ventana_inicio", titulo: "Ventana desde" },
-                { campo: "ventana_fin", titulo: "Ventana hasta" },
-                { campo: "proximo_celo", titulo: "Próximo celo estimado" }
             ])}
             ${tabla("Palpaciones registradas", palpaciones, [
                 { campo: "arete", titulo: "Arete" },
@@ -164,8 +156,8 @@ async function cargarAlertas() {
                         item => item.id === Number(alerta.finca_id)
                     );
                     const tipos = {
-                        primer_celo: "Celo (18 meses)",
-                        celo: "Celo",
+                        celo_postparto: "Celo postparto",
+                        primer_celo: "Celo de novilla",
                         parto: "Parto",
                         secado: "Secado",
                         palpacion: "Palpación"

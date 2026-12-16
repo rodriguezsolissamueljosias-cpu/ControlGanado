@@ -112,6 +112,11 @@ gestación para iniciar el secado, calculado como dos meses antes de la fecha
 probable de parto. El aviso permanece pendiente hasta la fecha estimada del
 parto o hasta que se registre como finalizada.
 
+También se avisa a los 22 días después de un parto para revisar el celo
+postparto; el aviso se repite en los ciclos siguientes mientras no haya una
+gestación activa. Las hembras registradas como crías generan un aviso al
+cumplir 18 meses para revisar el inicio del celo.
+
 Al registrar una palpación como **Preñada**, indica los meses estimados que
 informó quien realizó el examen. La aplicación guarda la palpación y crea o
 actualiza la gestación con una fecha de monta aproximada y la fecha probable
@@ -119,22 +124,20 @@ de parto. El tiempo de gestación se calcula a partir de esa fecha estimada.
 Las alertas de seguimiento de palpación aparecen al cumplir tres meses desde
 la palpación anterior.
 
-Las hembras con fecha de nacimiento registrada generan una alerta al cumplir
-18 meses si todavía no tienen un celo registrado. El aviso indica la fecha
-exacta en que cumplieron esa edad, el arete y la ubicación registrada; es una
-referencia aproximada para vigilar el inicio del celo, no un diagnóstico
-veterinario. En **Inicio** se pueden limpiar las notificaciones visibles sin
-borrar los animales ni sus registros; las alertas limpiadas permanecen
-descartadas.
+En **Inicio** se pueden limpiar las notificaciones visibles sin borrar los
+animales ni sus registros; las alertas limpiadas permanecen descartadas.
 
 ## Manejo de crías
 
-Las crías nuevas aparecen en **Terneros y crías**. Desde la ficha se pueden
-incorporar a **Mis Animales**, registrar como vendidas o eliminar si fallecen.
-Al eliminar una cría se conservan los registros históricos del parto y de
-vacunas. Solo los animales incorporados al ganado aparecen en celos,
-gestaciones y partos; las vacunas están disponibles para todos los animales
-no vendidos. La base de datos
+El parto se registra en **Próximos Partos**. Después, en **Registro de
+Nacimientos**, se elige ese parto y se ingresa únicamente el arete del ternero.
+Sexo, fecha de nacimiento y aretes de sus padres se toman del parto; la raza
+del ternero se hereda de la madre cuando está registrada. El ternero aparece
+en **Mis Animales > Terneros y crías**. Desde su ficha se puede incorporar a
+**Mis Animales**, registrar como vendido o eliminar si fallece. Al eliminarlo
+se conservan los registros históricos del parto y de vacunas.
+Solo los animales incorporados al ganado aparecen en gestaciones y partos; las
+vacunas están disponibles para todos los animales no vendidos. La base de datos
 clasifica como crías los animales existentes con arete de madre o padre al
 ejecutar la migración inicial; los que ya tengan gestaciones o partos
 registrados permanecen como ganado.

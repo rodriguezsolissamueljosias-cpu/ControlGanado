@@ -368,10 +368,10 @@ async function cargarAlertasInicio() {
             <tbody>${alertas.map(a => `
                 <tr>
                     <td>${escaparHTML(nombreUbicacion(a.finca_id))}</td>
-                    <td>${a.tipo === "primer_celo"
-                        ? "Celo (18 meses)"
-                        : a.tipo === "celo"
-                            ? "Celo"
+                    <td>${a.tipo === "celo_postparto"
+                        ? "Celo postparto"
+                        : a.tipo === "primer_celo"
+                            ? "Celo de novilla"
                             : a.tipo === "parto"
                                 ? "Parto"
                                 : a.tipo === "secado"
@@ -384,7 +384,9 @@ async function cargarAlertasInicio() {
                         ? (a.dias_transcurridos == null
                             ? "-"
                             : `${a.dias_transcurridos} días`)
-                        : a.tipo === "primer_celo" || a.tipo === "secado"
+                        : a.tipo === "celo_postparto" ||
+                          a.tipo === "primer_celo" ||
+                          a.tipo === "secado"
                             ? (a.dias === 0
                                 ? "Hoy"
                                 : `Pendiente hace ${Math.abs(a.dias)} días`)
@@ -742,6 +744,89 @@ function mostrarCrias() {
     `;
 }
 
+async function mostrarRegistroNacimiento() {
+    await Promise.all([cargarAnimales(), cargarPartos()]);
+    const partosPendientes = partos.filter(parto =>
+        !parto.arete_cria &&
+        (parto.sexo_cria === "Hembra" || parto.sexo_cria === "Macho")
+    );
+
+    document.getElementById("contenido").innerHTML = `
+        <div class="card formulario">
+            <h1>Registro de Nacimientos</h1>
+            <p class="texto-ayuda">
+                Selecciona un parto ya registrado y escribe el número de arete
+                del ternero. El sexo, la fecha y los datos de sus padres se
+                toman del registro del parto.
+            </p>
+            ${errorPartos
+                ? `<p class="aviso-operacion aviso-error" role="alert">${escaparHTML(errorPartos)}</p>`
+                : ""}
+            <label for="partoTernero">Parto registrado</label>
+            <select id="partoTernero">
+                <option value="">Seleccione un parto</option>
+                ${partosPendientes.map(parto => `
+                    <option value="${parto.id}">
+                        ${escaparHTML(parto.arete)} — ${escaparHTML(parto.fecha_parto)} — ${escaparHTML(parto.sexo_cria)}
+                    </option>
+                `).join("")}
+            </select>
+
+            <label for="areteNuevoTernero">Número de arete del ternero</label>
+            <input id="areteNuevoTernero"
+                   placeholder="Número de arete"
+                   autocomplete="off">
+
+            <button type="button" onclick="registrarTerneroDesdeParto()">
+                Guardar Ternero
+            </button>
+            ${!errorPartos && partosPendientes.length === 0
+                ? `<p>No hay partos pendientes de registrar en Terneros.</p>`
+                : ""}
+        </div>
+    `;
+}
+
+async function registrarTerneroDesdeParto() {
+    const partoId = document.getElementById("partoTernero").value;
+    const arete = document.getElementById("areteNuevoTernero").value.trim();
+    if (!partoId || !arete) {
+        mostrarAvisoOperacion(
+            "Seleccione el parto e ingrese el número de arete del ternero.",
+            true
+        );
+        return;
+    }
+
+    try {
+        const respuesta = await fetch(
+            urlApi(`partos/${partoId}/cria`),
+            {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ arete })
+            }
+        );
+        const resultado = await respuesta.json().catch(() => null);
+        if (!respuesta.ok || !resultado || !resultado.ok) {
+            throw new Error(
+                resultado && resultado.mensaje
+                    ? resultado.mensaje
+                    : `No se pudo registrar el ternero (HTTP ${respuesta.status}).`
+            );
+        }
+
+        if (!await cargarAnimales()) {
+            throw new Error("El ternero se registró, pero no se pudo actualizar la lista de animales.");
+        }
+        mostrarCrias();
+        mostrarAvisoOperacion(resultado.mensaje, false);
+    } catch (error) {
+        console.error(error);
+        mostrarAvisoOperacion(error.message, true);
+    }
+}
+
 function crearTarjetaCria(animal) {
     return `
         <button type="button"
@@ -779,16 +864,29 @@ function verDetalleCria(arete) {
                 </button>
             </div>
             <div class="ficha-animal">
-                <p><strong>Arete:</strong> ${escaparHTML(cria.arete)}</p>
-                <p><strong>Sexo:</strong> ${escaparHTML(cria.sexo || "Sin registrar")}</p>
-                <p><strong>Raza:</strong> ${escaparHTML(cria.raza || "Sin registrar")}</p>
-                <p><strong>Fecha de nacimiento:</strong> ${escaparHTML(cria.fecha_nacimiento || "Sin registrar")}</p>
-                <p><strong>Arete de la madre:</strong> ${escaparHTML(cria.arete_madre || "Sin registrar")}</p>
-                <p><strong>Arete del padre:</strong> ${escaparHTML(cria.arete_padre || "Sin registrar")}</p>
-                <p><strong>Etapa:</strong> ${escaparHTML(etapaAnimal(cria))}</p>
-                <p><strong>Estado:</strong> ${escaparHTML(cria.estado || "Sin registrar")}</p>
-                <p><strong>Color del arete:</strong> ${escaparHTML(cria.color || "Sin registrar")}</p>
-                <p><strong>Observaciones:</strong> ${escaparHTML(cria.observaciones || "Sin observaciones")}</p>
+                <section>
+                    <h2>Información del ternero</h2>
+                    <p><strong>Número de arete:</strong> ${escaparHTML(cria.arete)}</p>
+                    <p><strong>Sexo:</strong> ${escaparHTML(cria.sexo || "Sin registrar")}</p>
+                    <p><strong>Fecha de nacimiento:</strong> ${escaparHTML(cria.fecha_nacimiento || "Sin registrar")}</p>
+                    <p><strong>Raza:</strong> ${escaparHTML(cria.raza || "Sin registrar")}</p>
+                    <p><strong>Etapa:</strong> ${escaparHTML(etapaAnimal(cria))}</p>
+                    <p><strong>Estado:</strong> ${escaparHTML(cria.estado || "Sin registrar")}</p>
+                    <p><strong>Color del arete:</strong> ${escaparHTML(cria.color || "Sin registrar")}</p>
+                    <p><strong>Observaciones:</strong> ${escaparHTML(cria.observaciones || "Sin observaciones")}</p>
+                </section>
+                <section>
+                    <h2>Información de la madre</h2>
+                    <p><strong>Número de arete:</strong> ${escaparHTML(cria.arete_madre || "Sin registrar")}</p>
+                    <p><strong>Nombre / identificación:</strong> ${escaparHTML(cria.identificacion_madre || cria.arete_madre || "Sin registrar")}</p>
+                    <p><strong>Raza:</strong> ${escaparHTML(cria.raza_madre || "Sin registrar")}</p>
+                </section>
+                <section>
+                    <h2>Información del padre</h2>
+                    <p><strong>Número de arete:</strong> ${escaparHTML(cria.arete_padre || "Sin registrar")}</p>
+                    <p><strong>Nombre / identificación:</strong> ${escaparHTML(cria.identificacion_padre || cria.arete_padre || "Sin registrar")}</p>
+                    <p><strong>Raza:</strong> ${escaparHTML(cria.raza_padre || "Sin registrar")}</p>
+                </section>
             </div>
             ${etapaAnimal(cria) === "Cría" ? `
                 <div class="acciones-cria">
@@ -1245,7 +1343,7 @@ function mostrarPartos() {
 
             <label>Sexo de la cría</label>
             <select id="sexoCria">
-                <option value="">No especificado</option>
+                <option value="">Seleccione el sexo</option>
                 <option value="Hembra">Hembra</option>
                 <option value="Macho">Macho</option>
             </select>

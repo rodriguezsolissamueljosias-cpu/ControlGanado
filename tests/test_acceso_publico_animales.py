@@ -55,9 +55,13 @@ class AccesoPublicoAnimalesTests(unittest.TestCase):
         parto = self.cliente.post("/partos", json={
             "arete": "A-1",
             "fecha_parto": date.today().isoformat(),
+            "sexo_cria": "Hembra",
         })
         self.assertEqual(parto.status_code, 201)
-        animal_actualizado = self.cliente.get("/animales").get_json()[0]
+        animal_actualizado = next(
+            animal for animal in self.cliente.get("/animales").get_json()
+            if animal["arete"] == "A-1"
+        )
         self.assertEqual(animal_actualizado["partos"], 3)
 
     def test_partos_anteriores_son_opcionales_y_rechaza_valores_invalidos(self):
@@ -112,21 +116,11 @@ class AccesoPublicoAnimalesTests(unittest.TestCase):
             })
             self.assertEqual(respuesta.status_code, 200)
 
-        self.cliente.post("/celos", json={
-            "arete": "S-3",
-            "fecha_celo": date.today().isoformat(),
-        })
         self.assertEqual(
             [animal["arete"] for animal in
              self.cliente.get("/animales?finca_id=0").get_json()],
             ["S-3"],
         )
-        self.assertEqual(
-            [celo["arete"] for celo in
-             self.cliente.get("/celos?finca_id=0").get_json()],
-            ["S-3"],
-        )
-
         a_suelto = self.cliente.patch(
             "/animales/A-1/finca",
             json={"finca_id": 0},
@@ -147,11 +141,6 @@ class AccesoPublicoAnimalesTests(unittest.TestCase):
              self.cliente.get("/animales?finca_id=2").get_json()],
             ["S-3"],
         )
-        self.assertEqual(
-            self.cliente.get("/celos?finca_id=0").get_json(),
-            [],
-        )
-
     def test_rechaza_finca_invalida_y_filtra_historial_por_finca(self):
         self.cliente.post("/animales", json={
             "arete": "A-1",
@@ -163,11 +152,6 @@ class AccesoPublicoAnimalesTests(unittest.TestCase):
             "sexo": "Hembra",
             "finca_id": 2,
         })
-        for arete in ("A-1", "B-2"):
-            self.cliente.post("/celos", json={
-                "arete": arete,
-                "fecha_celo": date.today().isoformat(),
-            })
         conexion = sqlite3.connect(self.ruta_db)
         try:
             for arete in ("A-1", "B-2"):
@@ -209,8 +193,6 @@ class AccesoPublicoAnimalesTests(unittest.TestCase):
             conexion.close()
 
         invalida = self.cliente.get("/animales?finca_id=3")
-        celos_uno = self.cliente.get("/celos?finca_id=1").get_json()
-        celos_dos = self.cliente.get("/celos?finca_id=2").get_json()
         alertas_inicio = self.cliente.get("/alertas").get_json()
         fincas = {
             finca_id: {
@@ -237,8 +219,6 @@ class AccesoPublicoAnimalesTests(unittest.TestCase):
         }
 
         self.assertEqual(invalida.status_code, 400)
-        self.assertEqual([celo["arete"] for celo in celos_uno], ["A-1"])
-        self.assertEqual([celo["arete"] for celo in celos_dos], ["B-2"])
         self.assertEqual(
             {(alerta["arete"], alerta["finca_id"]) for alerta in alertas_inicio},
             {("A-1", 1), ("B-2", 2)},
