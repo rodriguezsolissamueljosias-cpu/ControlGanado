@@ -559,7 +559,7 @@ class PalpacionesAlertasTests(unittest.TestCase):
             "arete": "A-1",
             "fecha_parto": date.today().isoformat(),
         })
-        self.assertEqual(respuesta_sin_sexo.status_code, 400)
+        self.assertEqual(respuesta_sin_sexo.status_code, 201)
 
         respuesta_parto = self.cliente.post("/partos", json={
             "arete": "A-1",
@@ -569,7 +569,10 @@ class PalpacionesAlertasTests(unittest.TestCase):
             "arete_padre_cria": "PADRE-1",
         })
         self.assertEqual(respuesta_parto.status_code, 201)
-        parto = self.cliente.get("/partos").get_json()[0]
+        parto = next(
+            registro for registro in self.cliente.get("/partos").get_json()
+            if registro["arete_padre_cria"] == "PADRE-1"
+        )
         self.assertIsNone(parto["arete_cria"])
         self.assertEqual(parto["arete_padre_cria"], "PADRE-1")
         self.assertEqual(self.cliente.get("/partos/proximos").get_json(), [])
@@ -599,7 +602,10 @@ class PalpacionesAlertasTests(unittest.TestCase):
         self.assertEqual(ternero["identificacion_padre"], "PADRE-1")
         self.assertEqual(ternero["raza_padre"], "Hereford")
         self.assertEqual(
-            self.cliente.get("/partos").get_json()[0]["resultado_cria"],
+            next(
+                registro for registro in self.cliente.get("/partos").get_json()
+                if registro["id"] == parto["id"]
+            )["resultado_cria"],
             "Vivo"
         )
         self.assertEqual(

@@ -131,7 +131,8 @@ animales ni sus registros; las alertas limpiadas permanecen descartadas.
 
 El parto se registra en **Próximos Partos**. Después, en **Registro de
 Nacimientos**, se elige ese parto y se confirma el sexo y la fecha real de
-nacimiento, que vienen completados desde el parto y se pueden corregir. Si la
+nacimiento. El sexo se registra únicamente al registrar el nacimiento y se
+puede corregir antes de guardar el resultado. Si la
 cría nació viva, se ingresa su arete y se crea automáticamente en
 **Mis Animales > Terneros y crías**, con la información de sus padres y la raza
 heredada de la madre cuando está registrada. Si no sobrevivió, se puede guardar

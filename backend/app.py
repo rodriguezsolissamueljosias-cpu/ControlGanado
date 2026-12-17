@@ -847,11 +847,12 @@ def registrar_parto():
                 }), 400
 
         sexo_cria = datos.get("sexo_cria")
-        if sexo_cria not in ("Hembra", "Macho"):
+        if sexo_cria not in (None, "", "Hembra", "Macho"):
             return jsonify({
                 "ok": False,
-                "mensaje": "Seleccione el sexo del ternero"
+                "mensaje": "El sexo del ternero no es válido"
             }), 400
+        sexo_cria = sexo_cria or None
 
         arete_padre_cria = datos.get("arete_padre_cria", "")
         if not isinstance(arete_padre_cria, str):

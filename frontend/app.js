@@ -767,7 +767,7 @@ async function mostrarRegistroNacimiento() {
                 <option value="">Seleccione un parto</option>
                 ${partosPendientes.map(parto => `
                     <option value="${parto.id}">
-                        ${escaparHTML(parto.arete)} — ${escaparHTML(parto.fecha_parto)} — ${escaparHTML(parto.sexo_cria)}
+                        ${escaparHTML(parto.arete)} — ${escaparHTML(parto.fecha_parto)}
                     </option>
                 `).join("")}
             </select>
@@ -1406,16 +1406,6 @@ function mostrarPartos() {
                 Puedes cambiarla si el parto ocurrió o se espera en otra fecha.
             </p>
 
-            <label>Sexo de la cría</label>
-            <select id="sexoCria">
-                <option value="">Seleccione el sexo</option>
-                <option value="Hembra">Hembra</option>
-                <option value="Macho">Macho</option>
-            </select>
-
-            <label>Arete del padre (opcional)</label>
-            <input id="aretePadreCria" placeholder="Número de arete del padre">
-
             <button type="button" onclick="guardarParto()">
                 Guardar Parto
             </button>
@@ -1432,7 +1422,6 @@ function mostrarPartos() {
                             <th>Arete madre</th>
                             <th>Fecha</th>
                             <th>Cría</th>
-                            <th>Sexo</th>
                             <th>Resultado</th>
                             <th>Acciones</th>
                         </tr>
@@ -1521,14 +1510,13 @@ async function cargarVistaPartos() {
 
     const tbodyPartos = document.getElementById("listaPartosRegistrados");
     tbodyPartos.innerHTML = errorPartos
-        ? `<tr><td colspan="6">${escaparHTML(errorPartos)}</td></tr>`
+        ? `<tr><td colspan="5">${escaparHTML(errorPartos)}</td></tr>`
         : partos.length
         ? partos.map(p => `
             <tr>
                 <td>${escaparHTML(p.arete)}</td>
                 <td>${escaparHTML(p.fecha_parto)}</td>
                 <td>${escaparHTML(p.arete_cria || "-")}</td>
-                <td>${escaparHTML(p.sexo_cria || "-")}</td>
                 <td>${escaparHTML(p.resultado_cria || "Pendiente")}</td>
                 <td>
                     <button type="button"
@@ -1539,7 +1527,7 @@ async function cargarVistaPartos() {
                 </td>
             </tr>
         `).join("")
-        : `<tr><td colspan="6">No hay partos registrados</td></tr>`;
+        : `<tr><td colspan="5">No hay partos registrados</td></tr>`;
 }
 
 function seleccionarParto(arete, gestacionId) {
@@ -1571,9 +1559,7 @@ async function guardarParto() {
             ? Number(document.getElementById("gestacionParto").value)
             : null,
         arete: document.getElementById("areteParto").value,
-        fecha_parto: document.getElementById("fechaParto").value,
-        sexo_cria: document.getElementById("sexoCria").value,
-        arete_padre_cria: document.getElementById("aretePadreCria").value.trim()
+        fecha_parto: document.getElementById("fechaParto").value
     };
 
     const respuesta = await fetch(

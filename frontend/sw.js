@@ -1,4 +1,4 @@
-const CACHE_NAME = "control-ganado-shell-v7";
+const CACHE_NAME = "control-ganado-shell-v8";
 const APP_SHELL = [
     "/",
     "/index.html",
