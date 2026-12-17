@@ -186,7 +186,10 @@ def listar_animales():
             padre.arete AS identificacion_padre,
             padre.raza AS raza_padre,
             COALESCE(a.partos_anteriores, 0) + (
-                SELECT COUNT(*) FROM partos p WHERE p.arete = a.arete
+                SELECT COUNT(*)
+                FROM partos p
+                WHERE p.arete = a.arete
+                  AND p.id > a.partos_anteriores_hasta_id
             ) AS partos
         FROM animales a
         LEFT JOIN animales madre ON madre.arete = a.arete_madre
@@ -279,6 +282,10 @@ def crear_animal():
         conexion = conectar_base_datos(DB_PATH)
 
         cursor = conexion.cursor()
+        partos_anteriores_hasta_id = cursor.execute(
+            "SELECT COALESCE(MAX(id), 0) FROM partos WHERE arete = ?",
+            (arete.strip(),)
+        ).fetchone()[0]
 
         cursor.execute("""
         INSERT INTO animales (
@@ -295,9 +302,10 @@ def crear_animal():
             etapa,
             finca_id,
             partos_anteriores,
+            partos_anteriores_hasta_id,
             ultima_fecha_parto
         )
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         """, (
 
             arete.strip(),
@@ -313,6 +321,7 @@ def crear_animal():
             etapa,
             finca_id,
             partos_anteriores,
+            partos_anteriores_hasta_id,
             ultima_fecha_parto
 
         ))
@@ -469,7 +478,39 @@ def eliminar_animal(arete):
 
 @app.route("/animales/<arete>", methods=["PUT"])
 def actualizar_animal(arete):
-    datos = request.get_json(silent=True) or {}
+    datos = request.get_json(silent=True)
+    if not isinstance(datos, dict):
+        return jsonify({
+            "ok": False,
+            "mensaje": "Envía los cambios del animal en formato JSON"
+        }), 400
+
+    sexo = datos.get("sexo")
+    if sexo is not None and sexo not in ("", "Hembra", "Macho"):
+        return jsonify({
+            "ok": False,
+            "mensaje": "El sexo del animal no es válido"
+        }), 400
+
+    partos_anteriores = datos.get("partos_anteriores")
+    if partos_anteriores is not None and (
+        not isinstance(partos_anteriores, int)
+        or isinstance(partos_anteriores, bool)
+        or partos_anteriores < 0
+    ):
+        return jsonify({
+            "ok": False,
+            "mensaje": "Los partos anteriores deben ser un número entero igual o mayor que cero"
+        }), 400
+    if (
+        partos_anteriores
+        and sexo is not None
+        and sexo != "Hembra"
+    ):
+        return jsonify({
+            "ok": False,
+            "mensaje": "Solo se pueden registrar partos anteriores para hembras"
+        }), 400
 
     ultima_fecha_parto = datos.get("ultima_fecha_parto")
     if ultima_fecha_parto:
@@ -479,6 +520,18 @@ def actualizar_animal(arete):
             return jsonify({
                 "ok": False,
                 "mensaje": "La última fecha de parto no es válida"
+            }), 400
+
+    fecha_nacimiento = datos.get("fecha_nacimiento")
+    if fecha_nacimiento:
+        try:
+            fecha_nacimiento = date.fromisoformat(
+                str(fecha_nacimiento)
+            ).isoformat()
+        except (TypeError, ValueError):
+            return jsonify({
+                "ok": False,
+                "mensaje": "La fecha de nacimiento no es válida"
             }), 400
 
     conexion = conectar_base_datos(DB_PATH)
@@ -495,13 +548,14 @@ def actualizar_animal(arete):
             color = COALESCE(?, color),
             color_pelaje = COALESCE(?, color_pelaje),
             arete_madre = COALESCE(?, arete_madre),
-            arete_padre = COALESCE(?, arete_padre)
+            arete_padre = COALESCE(?, arete_padre),
+            partos_anteriores = COALESCE(?, partos_anteriores)
         WHERE arete = ?
         """,
         (
             datos.get("raza"),
-            datos.get("sexo"),
-            datos.get("fecha_nacimiento"),
+            sexo,
+            fecha_nacimiento,
             ultima_fecha_parto,
             datos.get("observaciones"),
             datos.get("estado"),
@@ -509,6 +563,7 @@ def actualizar_animal(arete):
             datos.get("color_pelaje"),
             datos.get("arete_madre"),
             datos.get("arete_padre"),
+            partos_anteriores,
             arete
         )
     )

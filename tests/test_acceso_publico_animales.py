@@ -80,6 +80,84 @@ class AccesoPublicoAnimalesTests(unittest.TestCase):
         })
         self.assertEqual(respuesta_invalida.status_code, 400)
 
+    def test_partos_anteriores_no_vuelve_a_contar_historial_existente_del_arete(self):
+        conexion = sqlite3.connect(self.ruta_db)
+        try:
+            conexion.execute(
+                """
+                INSERT INTO partos (arete, fecha_parto)
+                VALUES ('ARETE-REUTILIZADO', '2020-05-01')
+                """
+            )
+            conexion.commit()
+        finally:
+            conexion.close()
+
+        respuesta = self.cliente.post("/animales", json={
+            "arete": "ARETE-REUTILIZADO",
+            "sexo": "Hembra",
+            "partos_anteriores": 3,
+        })
+        self.assertEqual(respuesta.status_code, 200)
+
+        animal = next(
+            animal for animal in self.cliente.get("/animales").get_json()
+            if animal["arete"] == "ARETE-REUTILIZADO"
+        )
+        self.assertEqual(animal["partos"], 3)
+
+        parto_nuevo = self.cliente.post("/partos", json={
+            "arete": "ARETE-REUTILIZADO",
+            "fecha_parto": date.today().isoformat(),
+        })
+        self.assertEqual(parto_nuevo.status_code, 201)
+        animal_despues = next(
+            animal for animal in self.cliente.get("/animales").get_json()
+            if animal["arete"] == "ARETE-REUTILIZADO"
+        )
+        self.assertEqual(animal_despues["partos"], 4)
+
+    def test_actualiza_informacion_del_animal_y_valida_los_partos_anteriores(self):
+        creacion = self.cliente.post("/animales", json={
+            "arete": "VACA-EDITAR",
+            "sexo": "Hembra",
+            "partos_anteriores": 2,
+            "ultima_fecha_parto": "2024-06-10",
+        })
+        self.assertEqual(creacion.status_code, 200)
+
+        actualizacion = self.cliente.put("/animales/VACA-EDITAR", json={
+            "raza": "Angus",
+            "sexo": "Hembra",
+            "fecha_nacimiento": "2020-03-15",
+            "partos_anteriores": 3,
+            "ultima_fecha_parto": "",
+            "arete_madre": "MADRE-1",
+            "arete_padre": "PADRE-1",
+            "estado": "Activo",
+            "color": "azul",
+            "observaciones": "Información corregida",
+        })
+        self.assertEqual(actualizacion.status_code, 200)
+
+        animal = next(
+            item for item in self.cliente.get("/animales").get_json()
+            if item["arete"] == "VACA-EDITAR"
+        )
+        self.assertEqual(animal["raza"], "Angus")
+        self.assertEqual(animal["fecha_nacimiento"], "2020-03-15")
+        self.assertEqual(animal["partos_anteriores"], 3)
+        self.assertEqual(animal["partos"], 3)
+        self.assertEqual(animal["ultima_fecha_parto"], "")
+        self.assertEqual(animal["arete_madre"], "MADRE-1")
+        self.assertEqual(animal["arete_padre"], "PADRE-1")
+        self.assertEqual(animal["observaciones"], "Información corregida")
+
+        fecha_invalida = self.cliente.put("/animales/VACA-EDITAR", json={
+            "fecha_nacimiento": "fecha-invalida",
+        })
+        self.assertEqual(fecha_invalida.status_code, 400)
+
     def test_separa_animales_por_finca_y_permite_trasladarlos(self):
         for arete, finca_id in (("A-1", 1), ("B-2", 2)):
             respuesta = self.cliente.post("/animales", json={

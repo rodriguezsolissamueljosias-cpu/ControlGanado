@@ -150,6 +150,8 @@ def _crear_base_sqlite():
 
         partos_anteriores INTEGER NOT NULL DEFAULT 0,
 
+        partos_anteriores_hasta_id INTEGER NOT NULL DEFAULT 0,
+
         ultima_fecha_parto TEXT
 
     )
@@ -331,6 +333,16 @@ def _crear_base_sqlite():
             "partos_anteriores INTEGER NOT NULL DEFAULT 0"
         )
 
+    existe_partos_anteriores_hasta_id = cursor.execute(
+        "SELECT 1 FROM pragma_table_info('animales') "
+        "WHERE name = 'partos_anteriores_hasta_id'"
+    ).fetchone()
+    if existe_partos_anteriores_hasta_id is None:
+        cursor.execute(
+            "ALTER TABLE animales ADD COLUMN "
+            "partos_anteriores_hasta_id INTEGER NOT NULL DEFAULT 0"
+        )
+
     existe_ultima_fecha_parto = cursor.execute(
         "SELECT 1 FROM pragma_table_info('animales') "
         "WHERE name = 'ultima_fecha_parto'"
@@ -375,6 +387,7 @@ def _crear_base_postgres():
             etapa TEXT NOT NULL DEFAULT 'Ganado',
             finca_id INTEGER NOT NULL DEFAULT 1,
             partos_anteriores INTEGER NOT NULL DEFAULT 0,
+            partos_anteriores_hasta_id INTEGER NOT NULL DEFAULT 0,
             ultima_fecha_parto TEXT
         )
     """)
@@ -530,6 +543,19 @@ def _crear_base_postgres():
         cursor.execute(
             "ALTER TABLE animales "
             "ADD COLUMN partos_anteriores INTEGER NOT NULL DEFAULT 0"
+        )
+
+    existe_partos_anteriores_hasta_id = cursor.execute("""
+        SELECT 1
+        FROM information_schema.columns
+        WHERE table_schema = current_schema()
+          AND table_name = 'animales'
+          AND column_name = 'partos_anteriores_hasta_id'
+    """).fetchone()
+    if existe_partos_anteriores_hasta_id is None:
+        cursor.execute(
+            "ALTER TABLE animales "
+            "ADD COLUMN partos_anteriores_hasta_id INTEGER NOT NULL DEFAULT 0"
         )
 
     existe_ultima_fecha_parto = cursor.execute("""

@@ -1118,6 +1118,11 @@ async function verAnimal(arete) {
 
         </button>
 
+        <button type="button" class="boton-accion"
+                onclick="mostrarEditarAnimal('${escaparHTML(animal.arete)}')">
+            Editar información
+        </button>
+
         ${botonesTraslado(animal)}
 
         <button
@@ -1132,6 +1137,131 @@ async function verAnimal(arete) {
 
     `;
 
+}
+
+function mostrarEditarAnimal(arete) {
+    const animal = animales.find(item => item.arete === arete);
+    if (!animal) return;
+
+    const colorOptions = colores.map(color => `
+        <option value="${color}" ${animal.color === color ? "selected" : ""}>
+            ${color}
+        </option>
+    `).join("");
+
+    document.getElementById("contenido").innerHTML = `
+        <div class="card formulario">
+            <div class="section-header">
+                <h1>Editar información de ${escaparHTML(animal.arete)}</h1>
+                <button type="button" class="boton-secundario"
+                        onclick="verAnimal('${escaparHTML(animal.arete)}')">
+                    Cancelar
+                </button>
+            </div>
+
+            <label for="editarArete">Número de arete</label>
+            <input id="editarArete" value="${escaparHTML(animal.arete)}" readonly>
+
+            <label for="editarRaza">Raza</label>
+            <input id="editarRaza" value="${escaparHTML(animal.raza || "")}">
+
+            <label for="editarSexo">Sexo</label>
+            <select id="editarSexo">
+                <option value="" ${!animal.sexo ? "selected" : ""}>Sin registrar</option>
+                <option value="Hembra" ${animal.sexo === "Hembra" ? "selected" : ""}>Hembra</option>
+                <option value="Macho" ${animal.sexo === "Macho" ? "selected" : ""}>Macho</option>
+            </select>
+
+            <label for="editarFechaNacimiento">Fecha de nacimiento</label>
+            <input id="editarFechaNacimiento" type="date"
+                   value="${escaparHTML(animal.fecha_nacimiento || "")}">
+
+            <div id="editarCamposPartos" ${animal.sexo === "Hembra" ? "" : "hidden"}>
+                <label for="editarPartosAnteriores">Partos anteriores</label>
+                <input id="editarPartosAnteriores" type="number" min="0" step="1"
+                       value="${Number(animal.partos_anteriores) || 0}">
+                <p class="texto-ayuda">
+                    Total de partos registrados: ${Number(animal.partos) || 0}
+                </p>
+                <label for="editarUltimaFechaParto">Última fecha de parto</label>
+                <input id="editarUltimaFechaParto" type="date"
+                       value="${escaparHTML(animal.ultima_fecha_parto || "")}">
+            </div>
+
+            <label for="editarAreteMadre">Arete de la madre</label>
+            <input id="editarAreteMadre" value="${escaparHTML(animal.arete_madre || "")}">
+
+            <label for="editarAretePadre">Arete del padre</label>
+            <input id="editarAretePadre" value="${escaparHTML(animal.arete_padre || "")}">
+
+            <label for="editarEstado">Estado</label>
+            <input id="editarEstado" value="${escaparHTML(animal.estado || "")}">
+
+            <label for="editarColor">Color del arete</label>
+            <select id="editarColor">${colorOptions}</select>
+
+            <label for="editarObservaciones">Observaciones</label>
+            <textarea id="editarObservaciones">${escaparHTML(animal.observaciones || "")}</textarea>
+
+            <button id="guardarCambiosAnimal" type="button"
+                    onclick="guardarCambiosAnimal('${escaparHTML(animal.arete)}')">
+                Guardar cambios
+            </button>
+        </div>
+    `;
+
+    document.getElementById("editarSexo").addEventListener("change", event => {
+        document.getElementById("editarCamposPartos").hidden =
+            event.target.value !== "Hembra";
+    });
+}
+
+async function guardarCambiosAnimal(arete) {
+    const boton = document.getElementById("guardarCambiosAnimal");
+    const datos = {
+        raza: document.getElementById("editarRaza").value.trim(),
+        sexo: document.getElementById("editarSexo").value,
+        fecha_nacimiento: document.getElementById("editarFechaNacimiento").value,
+        partos_anteriores: Number(
+            document.getElementById("editarPartosAnteriores").value || 0
+        ),
+        ultima_fecha_parto: document.getElementById("editarUltimaFechaParto").value,
+        arete_madre: document.getElementById("editarAreteMadre").value.trim(),
+        arete_padre: document.getElementById("editarAretePadre").value.trim(),
+        estado: document.getElementById("editarEstado").value.trim(),
+        color: document.getElementById("editarColor").value,
+        observaciones: document.getElementById("editarObservaciones").value.trim()
+    };
+
+    boton.disabled = true;
+    boton.textContent = "Guardando...";
+    try {
+        const respuesta = await fetch(
+            urlApi(`animales/${encodeURIComponent(arete)}`),
+            {
+                method: "PUT",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify(datos)
+            }
+        );
+        const resultado = await respuesta.json();
+        if (!respuesta.ok || !resultado.ok) {
+            throw new Error(resultado.mensaje || "No se pudo actualizar el animal.");
+        }
+        if (!await cargarAnimales()) {
+            throw new Error("Los cambios se guardaron, pero no se pudo actualizar la lista.");
+        }
+        await verAnimal(arete);
+        mostrarAvisoOperacion(resultado.mensaje, false);
+    } catch (error) {
+        console.error("No se pudo actualizar el animal.", error);
+        mostrarAvisoOperacion(error.message, true);
+    } finally {
+        if (boton.isConnected) {
+            boton.disabled = false;
+            boton.textContent = "Guardar cambios";
+        }
+    }
 }
 
 async function trasladarAnimal(arete, fincaDestino) {

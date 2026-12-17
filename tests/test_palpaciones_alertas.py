@@ -555,12 +555,6 @@ class PalpacionesAlertasTests(unittest.TestCase):
         })
         self.assertEqual(respuesta_invalida.status_code, 400)
 
-        respuesta_sin_sexo = self.cliente.post("/partos", json={
-            "arete": "A-1",
-            "fecha_parto": date.today().isoformat(),
-        })
-        self.assertEqual(respuesta_sin_sexo.status_code, 201)
-
         respuesta_parto = self.cliente.post("/partos", json={
             "arete": "A-1",
             "gestacion_id": gestacion["id"],

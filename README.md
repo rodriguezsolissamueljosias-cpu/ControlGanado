@@ -84,6 +84,9 @@ actualización de fincas permanecen en Finca 1.
 Al crear una hembra, **Partos anteriores** es opcional y permite ingresar los
 partos ocurridos antes de usar la aplicación. La ficha de **Mis Animales**
 muestra ese total sumado a cada parto que se registre después.
+Desde la ficha de un animal se puede editar su raza, sexo, fechas, filiación,
+estado, color del arete, observaciones y partos anteriores; el arete se conserva
+como identificador y no se modifica.
 
 ## Interfaz de consulta en un proyecto Vercel separado
 
