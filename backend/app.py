@@ -175,6 +175,7 @@ def listar_animales():
             "mensaje": "La finca solicitada no es válida"
         }), 400
 
+    hoy = date.today().isoformat()
     conexion = conectar_base_datos(DB_PATH)
 
     cursor = conexion.cursor()
@@ -190,13 +191,14 @@ def listar_animales():
                 FROM partos p
                 WHERE p.arete = a.arete
                   AND p.id > a.partos_anteriores_hasta_id
+                  AND p.fecha_parto <= ?
             ) AS partos
         FROM animales a
         LEFT JOIN animales madre ON madre.arete = a.arete_madre
         LEFT JOIN animales padre ON padre.arete = a.arete_padre
         WHERE (CAST(? AS INTEGER) IS NULL OR a.finca_id = ?)
         ORDER BY a.id DESC
-    """, (finca_id, finca_id))
+    """, (hoy, finca_id, finca_id))
 
     animales = [
         dict(fila)

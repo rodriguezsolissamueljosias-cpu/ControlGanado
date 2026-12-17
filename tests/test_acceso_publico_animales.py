@@ -2,7 +2,7 @@ import sqlite3
 import os
 import tempfile
 import unittest
-from datetime import date
+from datetime import date, timedelta
 from pathlib import Path
 from unittest.mock import patch
 
@@ -116,6 +116,34 @@ class AccesoPublicoAnimalesTests(unittest.TestCase):
             if animal["arete"] == "ARETE-REUTILIZADO"
         )
         self.assertEqual(animal_despues["partos"], 4)
+
+    def test_partos_futuros_no_se_suman_al_total_de_partos_registrados(self):
+        respuesta = self.cliente.post("/animales", json={
+            "arete": "PARTO-FUTURO",
+            "sexo": "Hembra",
+            "partos_anteriores": 3,
+        })
+        self.assertEqual(respuesta.status_code, 200)
+
+        conexion = sqlite3.connect(self.ruta_db)
+        try:
+            fecha_futura = (date.today() + timedelta(days=1)).isoformat()
+            conexion.execute(
+                """
+                INSERT INTO partos (arete, fecha_parto)
+                VALUES (?, ?)
+                """,
+                ("PARTO-FUTURO", fecha_futura),
+            )
+            conexion.commit()
+        finally:
+            conexion.close()
+
+        animal = next(
+            item for item in self.cliente.get("/animales").get_json()
+            if item["arete"] == "PARTO-FUTURO"
+        )
+        self.assertEqual(animal["partos"], 3)
 
     def test_actualiza_informacion_del_animal_y_valida_los_partos_anteriores(self):
         creacion = self.cliente.post("/animales", json={
