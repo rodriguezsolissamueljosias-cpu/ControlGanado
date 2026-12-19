@@ -20,6 +20,19 @@ let errorAlertas = "";
 
 let fincaActual = null;
 
+const contenidoApp = document.getElementById("contenido");
+if (contenidoApp) {
+    const observadorAutocompletado = new MutationObserver(() => {
+        contenidoApp.querySelectorAll("input, textarea").forEach(campo => {
+            campo.setAttribute("autocomplete", "off");
+        });
+    });
+    observadorAutocompletado.observe(contenidoApp, {
+        childList: true,
+        subtree: true
+    });
+}
+
 const UBICACIONES_GANADO = [
     { id: 1, nombre: "Finca 1" },
     { id: 2, nombre: "Finca 2" },
