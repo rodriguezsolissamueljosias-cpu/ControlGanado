@@ -21,6 +21,32 @@ function escaparHTML(valor) {
     );
 }
 
+function formatearFechaAlerta(fecha) {
+    const coincidencia = /^(\d{4})-(\d{2})-(\d{2})$/.exec(fecha || "");
+    return coincidencia
+        ? `${coincidencia[3]}/${coincidencia[2]}/${coincidencia[1]}`
+        : "Sin registro";
+}
+
+function estadoFechaAlerta(alerta) {
+    if (alerta.tipo === "celo_postparto") {
+        const diasDesdeParto = alerta.dias_desde_parto;
+        const diasDesdeAviso = diasDesdeParto - 22;
+        return diasDesdeAviso === 0
+            ? `${diasDesdeParto} días desde el parto; aviso desde hoy`
+            : `${diasDesdeParto} días desde el parto; aviso activo hace ${diasDesdeAviso} días`;
+    }
+    if (alerta.tipo === "palpacion" && !alerta.fecha_referencia) {
+        return "Sin historial de palpación";
+    }
+    if (alerta.dias === 0) return "Aviso para hoy";
+    const dias = Math.abs(alerta.dias);
+    const unidad = dias === 1 ? "día" : "días";
+    return alerta.dias > 0
+        ? `Programado en ${dias} ${unidad}`
+        : `Pendiente desde hace ${dias} ${unidad}`;
+}
+
 function tabla(titulo, registros, columnas) {
     const filas = registros.length
         ? registros.map(registro => `
@@ -149,8 +175,25 @@ async function cargarAlertas() {
             throw new Error("La respuesta de alertas no es válida.");
         }
         contenedor.innerHTML = alertas.length
-            ? `<div class="tabla-responsive"><table>
-                <thead><tr><th>Ubicación</th><th>Tipo</th><th>Arete</th><th>Fecha</th><th>Aviso</th></tr></thead>
+            ? `<p>
+                <strong>Fecha base:</strong> inicio del cálculo (último parto,
+                nacimiento, fecha probable de parto o última palpación).
+                <strong>Fecha de aviso:</strong> día calculado para actuar.
+                Los días indican cuánto falta o desde cuándo está pendiente.
+                El celo posparto se cuenta desde la fecha del último parto:
+                el aviso inicia al día 22 y muestra los días transcurridos desde
+                el parto mientras no haya gestación activa.
+            </p>
+              <div class="tabla-responsive"><table>
+                <thead><tr>
+                    <th>Ubicación</th>
+                    <th>Tipo de aviso</th>
+                    <th>Arete</th>
+                    <th>Fecha base (referencia)</th>
+                    <th>Fecha del aviso</th>
+                    <th>Qué hacer</th>
+                    <th>Estado / días</th>
+                </tr></thead>
                 <tbody>${alertas.map(alerta => {
                     const ubicacion = UBICACIONES.find(
                         item => item.id === Number(alerta.finca_id)
@@ -171,8 +214,16 @@ async function cargarAlertas() {
                                 tipos[alerta.tipo] || alerta.tipo
                             )}</td>
                             <td>${escaparHTML(alerta.arete)}</td>
-                            <td>${escaparHTML(alerta.fecha || "-")}</td>
+                            <td>${escaparHTML(
+                                formatearFechaAlerta(alerta.fecha_referencia)
+                            )}</td>
+                            <td>${escaparHTML(
+                                formatearFechaAlerta(
+                                    alerta.fecha_aviso || alerta.fecha
+                                )
+                            )}</td>
                             <td>${escaparHTML(alerta.mensaje || "")}</td>
+                            <td>${escaparHTML(estadoFechaAlerta(alerta))}</td>
                         </tr>
                     `;
                 }).join("")}</tbody>

@@ -62,14 +62,14 @@ class PalpacionesAlertasTests(unittest.TestCase):
         self.agregar_animal("B-2")
         self.agregar_animal("C-3")
         self.agregar_animal("V-4", etapa="Vendido")
-        fecha_limite = app_module._sumar_meses(date.today(), -3)
+        hoy = app_module._fecha_hoy_local()
+        fecha_limite = app_module._sumar_meses(hoy, -3)
         self.agregar_palpacion_en_fecha("A-1", fecha_limite.isoformat())
         self.agregar_palpacion_en_fecha(
             "B-2",
             (fecha_limite + timedelta(days=1)).isoformat()
         )
 
-        hoy = date.today()
         conexion = sqlite3.connect(self.ruta_db)
         try:
             conexion.execute(
@@ -101,7 +101,15 @@ class PalpacionesAlertasTests(unittest.TestCase):
         self.assertEqual(set(palpaciones), {"A-1", "C-3"})
         self.assertEqual(
             palpaciones["A-1"]["dias_transcurridos"],
-            (date.today() - fecha_limite).days
+            (hoy - fecha_limite).days
+        )
+        self.assertEqual(
+            palpaciones["A-1"]["fecha_referencia"],
+            fecha_limite.isoformat()
+        )
+        self.assertEqual(
+            palpaciones["A-1"]["fecha_aviso"],
+            hoy.isoformat()
         )
         self.assertEqual(palpaciones["C-3"]["mensaje"], "Sin palpación registrada")
         self.assertNotIn("B-2", palpaciones)
@@ -109,7 +117,7 @@ class PalpacionesAlertasTests(unittest.TestCase):
         self.assertIn("parto", {alerta["tipo"] for alerta in alertas})
 
     def test_alerta_secado_desde_siete_meses_hasta_la_fecha_probable_de_parto(self):
-        hoy = date.today()
+        hoy = app_module._fecha_hoy_local()
         parto_proximo = hoy + timedelta(days=50)
         parto_futuro = hoy + timedelta(days=120)
         parto_pasado = hoy - timedelta(days=10)
@@ -166,15 +174,24 @@ class PalpacionesAlertasTests(unittest.TestCase):
             secados[0]["fecha"],
             app_module._sumar_meses(parto_proximo, -2).isoformat(),
         )
+        self.assertEqual(
+            secados[0]["fecha_referencia"],
+            parto_proximo.isoformat(),
+        )
+        self.assertEqual(
+            secados[0]["fecha_aviso"],
+            app_module._sumar_meses(parto_proximo, -2).isoformat(),
+        )
         self.assertIn("Secado pendiente", secados[0]["mensaje"])
 
-    def test_alerta_celo_postparto_empieza_a_los_22_dias_y_se_repite_por_ciclo(self):
-        hoy = date.today()
+    def test_alerta_celo_postparto_persiste_y_muestra_todos_los_dias_desde_el_parto(self):
+        hoy = app_module._fecha_hoy_local()
         casos = (
             ("POSTPARTO-21", 21),
             ("POSTPARTO-22", 22),
             ("POSTPARTO-30", 30),
             ("POSTPARTO-43", 43),
+            ("POSTPARTO-52", 52),
             ("POSTPARTO-PREÑADA", 22),
         )
         conexion = sqlite3.connect(self.ruta_db)
@@ -211,14 +228,89 @@ class PalpacionesAlertasTests(unittest.TestCase):
         por_arete = {alerta["arete"]: alerta for alerta in avisos}
         self.assertEqual(
             set(por_arete),
-            {"POSTPARTO-22", "POSTPARTO-30", "POSTPARTO-43"},
+            {"POSTPARTO-22", "POSTPARTO-30", "POSTPARTO-43", "POSTPARTO-52"},
         )
         self.assertEqual(por_arete["POSTPARTO-22"]["dias"], 0)
-        self.assertEqual(por_arete["POSTPARTO-43"]["dias"], 0)
         self.assertEqual(por_arete["POSTPARTO-30"]["dias"], -8)
+        self.assertEqual(por_arete["POSTPARTO-43"]["dias"], -21)
+        self.assertEqual(por_arete["POSTPARTO-52"]["dias"], -30)
+        self.assertEqual(
+            por_arete["POSTPARTO-22"]["fecha_referencia"],
+            (hoy - timedelta(days=22)).isoformat()
+        )
+        self.assertEqual(
+            por_arete["POSTPARTO-22"]["fecha_aviso"],
+            hoy.isoformat()
+        )
+        self.assertEqual(
+            por_arete["POSTPARTO-52"]["fecha_aviso"],
+            (hoy - timedelta(days=30)).isoformat()
+        )
+        self.assertEqual(
+            por_arete["POSTPARTO-52"]["dias_desde_parto"],
+            52
+        )
+        self.assertIn("Han pasado 52 días", por_arete["POSTPARTO-52"]["mensaje"])
+
+    def test_parto_probable_no_reemplaza_ultimo_parto_hasta_confirmar_nacimiento(self):
+        self.agregar_animal("PARTO-PENDIENTE")
+        hoy = app_module._fecha_hoy_local()
+        ultimo_parto_real = hoy - timedelta(days=22)
+        conexion = sqlite3.connect(self.ruta_db)
+        try:
+            conexion.execute(
+                "UPDATE animales SET ultima_fecha_parto = ? WHERE arete = ?",
+                (ultimo_parto_real.isoformat(), "PARTO-PENDIENTE"),
+            )
+            conexion.commit()
+        finally:
+            conexion.close()
+
+        respuesta = self.cliente.post("/partos", json={
+            "arete": "PARTO-PENDIENTE",
+            "fecha_parto": (hoy + timedelta(days=30)).isoformat(),
+        })
+        self.assertEqual(respuesta.status_code, 201)
+        animal = next(
+            item for item in self.cliente.get("/animales").get_json()
+            if item["arete"] == "PARTO-PENDIENTE"
+        )
+        self.assertEqual(
+            animal["ultima_fecha_parto"],
+            ultimo_parto_real.isoformat()
+        )
+        self.assertNotIn(
+            "celo_postparto",
+            {
+                alerta["tipo"]
+                for alerta in self.cliente.get("/alertas").get_json()
+                if alerta["arete"] == "PARTO-PENDIENTE"
+            }
+        )
+
+        parto = self.cliente.get("/partos").get_json()[0]
+        nacimiento_real = hoy.isoformat()
+        resultado_nacimiento = self.cliente.post(
+            f"/partos/{parto['id']}/resultado",
+            json={
+                "arete": "TERNERO-PENDIENTE",
+                "sexo_cria": "Hembra",
+                "fecha_nacimiento": nacimiento_real,
+                "resultado_cria": "Vivo",
+            },
+        )
+        self.assertEqual(resultado_nacimiento.status_code, 201)
+        animal_actualizado = next(
+            item for item in self.cliente.get("/animales").get_json()
+            if item["arete"] == "PARTO-PENDIENTE"
+        )
+        self.assertEqual(
+            animal_actualizado["ultima_fecha_parto"],
+            nacimiento_real
+        )
 
     def test_alerta_novilla_al_cumplir_18_meses(self):
-        hoy = date.today()
+        hoy = app_module._fecha_hoy_local()
         nacimiento_18_meses = app_module._sumar_meses(hoy, -18)
         nacimiento_17_meses = app_module._sumar_meses(hoy, -17)
         conexion = sqlite3.connect(self.ruta_db)
@@ -287,6 +379,11 @@ class PalpacionesAlertasTests(unittest.TestCase):
         ]
         self.assertEqual([alerta["arete"] for alerta in avisos], ["NOVILLA-18"])
         self.assertEqual(avisos[0]["fecha"], hoy.isoformat())
+        self.assertEqual(
+            avisos[0]["fecha_referencia"],
+            nacimiento_18_meses.isoformat()
+        )
+        self.assertEqual(avisos[0]["fecha_aviso"], hoy.isoformat())
 
     def test_descarta_alertas_sin_eliminar_el_animal_ni_crear_alertas_de_celo(self):
         hoy = date.today()

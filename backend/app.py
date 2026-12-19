@@ -8,7 +8,7 @@ import sqlite3
 import os
 import sys
 from pathlib import Path
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta, timezone
 
 try:
     from .database import DB_PATH, conectar_base_datos, crear_base_datos
@@ -19,7 +19,6 @@ app = Flask(__name__)
 INTERVALO_PALPACION_MESES = 3
 MESES_ANTES_PARTO_PARA_SECADO = 2
 DIAS_PRIMER_CELO_POSTPARTO = 22
-DIAS_CICLO_CELO = 21
 MESES_PRIMER_CELO_NOVILLA = 18
 FRONTEND_DIR = (
     Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent.parent))
@@ -33,6 +32,10 @@ def _sumar_meses(fecha, meses):
     mes = indice_mes + 1
     dia = min(fecha.day, calendar.monthrange(anio, mes)[1])
     return date(anio, mes, dia)
+
+
+def _fecha_hoy_local():
+    return datetime.now(timezone(timedelta(hours=-6))).date()
 
 
 def _meses_completos(fecha_inicio, fecha_fin):
@@ -175,7 +178,7 @@ def listar_animales():
             "mensaje": "La finca solicitada no es válida"
         }), 400
 
-    hoy = date.today().isoformat()
+    hoy = _fecha_hoy_local().isoformat()
     conexion = conectar_base_datos(DB_PATH)
 
     cursor = conexion.cursor()
@@ -274,6 +277,11 @@ def crear_animal():
                 return jsonify({
                     "ok": False,
                     "mensaje": "La última fecha de parto no es válida"
+                }), 400
+            if date.fromisoformat(ultima_fecha_parto) > _fecha_hoy_local():
+                return jsonify({
+                    "ok": False,
+                    "mensaje": "La última fecha de parto no puede ser futura"
                 }), 400
             if datos.get("sexo") != "Hembra":
                 return jsonify({
@@ -523,6 +531,11 @@ def actualizar_animal(arete):
                 "ok": False,
                 "mensaje": "La última fecha de parto no es válida"
             }), 400
+        if date.fromisoformat(ultima_fecha_parto) > _fecha_hoy_local():
+            return jsonify({
+                "ok": False,
+                "mensaje": "La última fecha de parto no puede ser futura"
+            }), 400
 
     fecha_nacimiento = datos.get("fecha_nacimiento")
     if fecha_nacimiento:
@@ -635,7 +648,7 @@ def listar_gestaciones():
     gestaciones = [dict(fila) for fila in cursor.fetchall()]
     conexion.close()
 
-    hoy = date.today()
+    hoy = _fecha_hoy_local()
     for gestacion in gestaciones:
         gestacion["meses_gestacion"] = None
         if gestacion["estado"] == "Finalizada":
@@ -807,7 +820,7 @@ def listar_proximos_partos():
         ORDER BY g.fecha_probable_parto ASC
     """, (finca_id, finca_id))
 
-    hoy = date.today()
+    hoy = _fecha_hoy_local()
     proximos = []
     for fila in cursor.fetchall():
         parto = dict(fila)
@@ -937,18 +950,6 @@ def registrar_parto():
             arete_padre_cria,
             ""
         ))
-
-        cursor.execute(
-            """
-            UPDATE animales
-            SET ultima_fecha_parto = ?
-            WHERE arete = ?
-              AND (ultima_fecha_parto IS NULL
-                   OR ultima_fecha_parto = ''
-                   OR ultima_fecha_parto < ?)
-            """,
-            (fecha_parto, arete, fecha_parto)
-        )
 
         if gestacion_id:
             cursor.execute(
@@ -1118,12 +1119,25 @@ def registrar_cria_parto(parto_id):
         cursor.execute(
             """
             UPDATE animales
-            SET ultima_fecha_parto = (
-                SELECT MAX(fecha_parto) FROM partos WHERE arete = ?
-            )
+            SET ultima_fecha_parto = CASE
+                WHEN COALESCE(ultima_fecha_parto, '') = ''
+                  OR ultima_fecha_parto < (
+                    SELECT MAX(fecha_parto)
+                    FROM partos
+                    WHERE arete = ?
+                      AND resultado_cria != 'Pendiente'
+                  )
+                THEN (
+                    SELECT MAX(fecha_parto)
+                    FROM partos
+                    WHERE arete = ?
+                      AND resultado_cria != 'Pendiente'
+                )
+                ELSE ultima_fecha_parto
+            END
             WHERE arete = ?
             """,
-            (parto["arete"], parto["arete"])
+            (parto["arete"], parto["arete"], parto["arete"])
         )
         conexion.commit()
         return jsonify({
@@ -1169,11 +1183,17 @@ def eliminar_parto(parto_id):
             """
             UPDATE animales
             SET ultima_fecha_parto = (
-                SELECT MAX(fecha_parto) FROM partos WHERE arete = ?
+                SELECT MAX(fecha_parto)
+                FROM partos
+                WHERE arete = ?
+                  AND resultado_cria != 'Pendiente'
             )
             WHERE arete = ?
               AND EXISTS (
-                  SELECT 1 FROM partos WHERE arete = ?
+                  SELECT 1
+                  FROM partos
+                  WHERE arete = ?
+                    AND resultado_cria != 'Pendiente'
               )
             """,
             (arete, arete, arete)
@@ -1267,7 +1287,7 @@ def registrar_palpacion():
             "mensaje": "La fecha de palpación no es válida"
         }), 400
 
-    if fecha > date.today():
+    if fecha > _fecha_hoy_local():
         return jsonify({
             "ok": False,
             "mensaje": "La fecha de palpación no puede ser futura"
@@ -1394,7 +1414,7 @@ def listar_alertas():
 def _generar_alertas(finca_id):
     conexion = conectar_base_datos(DB_PATH)
     cursor = conexion.cursor()
-    hoy = date.today()
+    hoy = _fecha_hoy_local()
     alertas = []
 
     cursor.execute("""
@@ -1403,6 +1423,12 @@ def _generar_alertas(finca_id):
         WHERE a.sexo = 'Hembra'
           AND a.etapa = 'Ganado'
           AND COALESCE(a.ultima_fecha_parto, '') != ''
+          AND NOT EXISTS (
+              SELECT 1
+              FROM partos p
+              WHERE p.arete = a.arete
+                AND p.resultado_cria = 'Pendiente'
+          )
           AND NOT EXISTS (
               SELECT 1
               FROM gestaciones g
@@ -1422,21 +1448,20 @@ def _generar_alertas(finca_id):
         )
         if fecha_primer_aviso > hoy:
             continue
-        ciclos_transcurridos = (
-            (hoy - fecha_primer_aviso).days // DIAS_CICLO_CELO
-        )
-        fecha_aviso = fecha_primer_aviso + timedelta(
-            days=ciclos_transcurridos * DIAS_CICLO_CELO
-        )
+        dias_desde_parto = (hoy - fecha_parto).days
+        dias_desde_aviso = dias_desde_parto - DIAS_PRIMER_CELO_POSTPARTO
         alertas.append({
             "tipo": "celo_postparto",
             "arete": fila["arete"],
             "finca_id": fila["finca_id"],
-            "fecha": fecha_aviso.isoformat(),
-            "dias": (fecha_aviso - hoy).days,
+            "fecha_referencia": fecha_parto.isoformat(),
+            "fecha_aviso": fecha_primer_aviso.isoformat(),
+            "fecha": fecha_primer_aviso.isoformat(),
+            "dias": -dias_desde_aviso,
+            "dias_desde_parto": dias_desde_parto,
             "mensaje": (
-                "Han pasado 22 días desde el parto; revisar si la vaca "
-                "está en celo."
+                f"Han pasado {dias_desde_parto} días desde el último parto; "
+                "revisar si la vaca está en celo. El aviso inicia al día 22."
             )
         })
 
@@ -1475,6 +1500,8 @@ def _generar_alertas(finca_id):
                 "tipo": "primer_celo",
                 "arete": fila["arete"],
                 "finca_id": fila["finca_id"],
+                "fecha_referencia": fecha_nacimiento.isoformat(),
+                "fecha_aviso": fecha_primer_celo.isoformat(),
                 "fecha": fecha_primer_celo.isoformat(),
                 "dias": (fecha_primer_celo - hoy).days,
                 "mensaje": (
@@ -1505,6 +1532,8 @@ def _generar_alertas(finca_id):
                 "tipo": "secado",
                 "arete": fila["arete"],
                 "finca_id": fila["finca_id"],
+                "fecha_referencia": fecha.isoformat(),
+                "fecha_aviso": fecha_secado.isoformat(),
                 "fecha": fecha_secado.isoformat(),
                 "dias": dias_para_secado,
                 "mensaje": (
@@ -1522,6 +1551,8 @@ def _generar_alertas(finca_id):
                 "tipo": "parto",
                 "arete": fila["arete"],
                 "finca_id": fila["finca_id"],
+                "fecha_referencia": fecha.isoformat(),
+                "fecha_aviso": fila["fecha_probable_parto"],
                 "fecha": fila["fecha_probable_parto"],
                 "dias": dias,
                 "mensaje": "Parto próximo" if dias >= 0 else "Parto atrasado"
@@ -1542,6 +1573,8 @@ def _generar_alertas(finca_id):
                 "tipo": "palpacion",
                 "arete": fila["arete"],
                 "finca_id": fila["finca_id"],
+                "fecha_referencia": "",
+                "fecha_aviso": "",
                 "fecha": "",
                 "dias": 0,
                 "dias_transcurridos": None,
@@ -1565,7 +1598,9 @@ def _generar_alertas(finca_id):
                 "tipo": "palpacion",
                 "arete": fila["arete"],
                 "finca_id": fila["finca_id"],
-                "fecha": fecha.isoformat(),
+                "fecha_referencia": fecha.isoformat(),
+                "fecha_aviso": fecha_siguiente.isoformat(),
+                "fecha": fecha_siguiente.isoformat(),
                 "dias": dias_hasta_siguiente,
                 "dias_transcurridos": dias_transcurridos,
                 "mensaje": "Palpación pendiente"
@@ -1615,7 +1650,7 @@ def descartar_alertas():
 
     conexion = conectar_base_datos(DB_PATH)
     cursor = conexion.cursor()
-    fecha_descartada = date.today().isoformat()
+    fecha_descartada = _fecha_hoy_local().isoformat()
     for alerta_id in ids:
         cursor.execute("""
             INSERT INTO alertas_descartadas (id, fecha_descartada)

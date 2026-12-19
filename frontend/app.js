@@ -340,6 +340,32 @@ function mostrarPanelFinca() {
     `;
 }
 
+function formatearFechaAlerta(fecha) {
+    const coincidencia = /^(\d{4})-(\d{2})-(\d{2})$/.exec(fecha || "");
+    return coincidencia
+        ? `${coincidencia[3]}/${coincidencia[2]}/${coincidencia[1]}`
+        : "Sin registro";
+}
+
+function estadoFechaAlerta(alerta) {
+    if (alerta.tipo === "celo_postparto") {
+        const diasDesdeParto = alerta.dias_desde_parto;
+        const diasDesdeAviso = diasDesdeParto - 22;
+        return diasDesdeAviso === 0
+            ? `${diasDesdeParto} días desde el parto; aviso desde hoy`
+            : `${diasDesdeParto} días desde el parto; aviso activo hace ${diasDesdeAviso} días`;
+    }
+    if (alerta.tipo === "palpacion" && !alerta.fecha_referencia) {
+        return "Sin historial de palpación";
+    }
+    if (alerta.dias === 0) return "Aviso para hoy";
+    const dias = Math.abs(alerta.dias);
+    const unidad = dias === 1 ? "día" : "días";
+    return alerta.dias > 0
+        ? `Programado en ${dias} ${unidad}`
+        : `Pendiente desde hace ${dias} ${unidad}`;
+}
+
 async function cargarAlertasInicio() {
     await cargarAlertas();
     const contador = document.getElementById("contadorAlertasInicio");
@@ -357,8 +383,25 @@ async function cargarAlertasInicio() {
         ? `<button type="button" class="boton-accion" onclick="limpiarAlertas()">
                 Limpiar notificaciones
             </button>
+            <p class="texto-ayuda">
+                <strong>Fecha base:</strong> inicio del cálculo (último parto,
+                nacimiento, fecha probable de parto o última palpación).
+                <strong>Fecha de aviso:</strong> día calculado para actuar.
+                Los días indican cuánto falta o desde cuándo está pendiente.
+                El celo posparto se cuenta desde la fecha del último parto:
+                el aviso inicia al día 22 y muestra los días transcurridos desde
+                el parto mientras no haya gestación activa.
+            </p>
             <div class="tabla-responsive"><table class="tabla">
-            <thead><tr><th>Finca</th><th>Tipo</th><th>Arete</th><th>Fecha / referencia</th><th>Aviso</th><th>Días</th></tr></thead>
+            <thead><tr>
+                <th>Finca</th>
+                <th>Tipo de aviso</th>
+                <th>Arete</th>
+                <th>Fecha base (referencia)</th>
+                <th>Fecha del aviso</th>
+                <th>Qué hacer</th>
+                <th>Estado / días</th>
+            </tr></thead>
             <tbody>${alertas.map(a => `
                 <tr>
                     <td>${escaparHTML(nombreUbicacion(a.finca_id))}</td>
@@ -372,19 +415,10 @@ async function cargarAlertasInicio() {
                                     ? "Secado"
                                     : "Palpación"}</td>
                     <td>${escaparHTML(a.arete)}</td>
-                    <td>${escaparHTML(a.fecha || "Sin registro")}</td>
+                    <td>${formatearFechaAlerta(a.fecha_referencia)}</td>
+                    <td>${formatearFechaAlerta(a.fecha_aviso || a.fecha)}</td>
                     <td>${escaparHTML(a.mensaje || "")}</td>
-                    <td>${a.tipo === "palpacion"
-                        ? (a.dias_transcurridos == null
-                            ? "-"
-                            : `${a.dias_transcurridos} días`)
-                        : a.tipo === "celo_postparto" ||
-                          a.tipo === "primer_celo" ||
-                          a.tipo === "secado"
-                            ? (a.dias === 0
-                                ? "Hoy"
-                                : `Pendiente hace ${Math.abs(a.dias)} días`)
-                            : `${a.dias} días`}</td>
+                    <td>${estadoFechaAlerta(a)}</td>
                 </tr>`).join("")}</tbody>
         </table></div>`
         : `<p>No hay alertas reproductivas ni de palpación.</p>`;
@@ -788,7 +822,7 @@ async function mostrarRegistroNacimiento() {
                        autocomplete="off">
             </div>
 
-            <button type="button" onclick="registrarTerneroDesdeParto()">
+            <button id="guardarNacimiento" type="button" onclick="registrarTerneroDesdeParto()">
                 Guardar Resultado
             </button>
             ${!errorPartos && partosPendientes.length === 0
@@ -824,6 +858,7 @@ function actualizarCampoAreteNacimiento() {
 }
 
 async function registrarTerneroDesdeParto() {
+    const boton = document.getElementById("guardarNacimiento");
     const partoId = document.getElementById("partoTernero").value;
     const arete = document.getElementById("areteNuevoTernero").value.trim();
     const resultadoCria = document.getElementById("resultadoNacimiento").value;
@@ -845,6 +880,10 @@ async function registrarTerneroDesdeParto() {
         );
         return;
     }
+
+    if (boton.disabled) return;
+    boton.disabled = true;
+    boton.textContent = "Guardando...";
 
     try {
         const respuesta = await fetch(
@@ -882,6 +921,11 @@ async function registrarTerneroDesdeParto() {
     } catch (error) {
         console.error(error);
         mostrarAvisoOperacion(error.message, true);
+    } finally {
+        if (boton.isConnected) {
+            boton.disabled = false;
+            boton.textContent = "Guardar Resultado";
+        }
     }
 }
 
@@ -1341,7 +1385,7 @@ function mostrarGestacion() {
             <textarea id="observacionesGestacion"
                       placeholder="Observaciones"></textarea>
 
-            <button type="button" onclick="guardarGestacion()">
+            <button id="guardarGestacion" type="button" onclick="guardarGestacion()">
                 Guardar Gestación
             </button>
         </div>
@@ -1381,6 +1425,8 @@ function calcularPartoAproximado() {
 }
 
 async function guardarGestacion() {
+    const boton = document.getElementById("guardarGestacion");
+    if (boton.disabled) return;
     const datos = {
         arete: document.getElementById("areteGestacion").value,
         fecha_monta: document.getElementById("fechaMonta").value,
@@ -1389,26 +1435,36 @@ async function guardarGestacion() {
         observaciones: document.getElementById("observacionesGestacion").value.trim()
     };
 
-    const respuesta = await fetch(
-        urlApi("gestaciones"),
-        {
-            method: "POST",
-            headers: {
-                "Content-Type": "application/json"
-            },
-            body: JSON.stringify(datos)
+    boton.disabled = true;
+    boton.textContent = "Guardando...";
+    try {
+        const respuesta = await fetch(
+            urlApi("gestaciones"),
+            {
+                method: "POST",
+                headers: {
+                    "Content-Type": "application/json"
+                },
+                body: JSON.stringify(datos)
+            }
+        );
+        const resultado = await respuesta.json();
+        if (!respuesta.ok || !resultado.ok) {
+            throw new Error(resultado.mensaje || "No se pudo registrar la gestación.");
         }
-    );
 
-    const resultado = await respuesta.json();
-
-    if (!resultado.ok) {
-        alert(resultado.mensaje);
-        return;
+        await cargarGestaciones();
+        mostrarGestacion();
+        mostrarAvisoOperacion(resultado.mensaje, false);
+    } catch (error) {
+        console.error("No se pudo registrar la gestación:", error);
+        mostrarAvisoOperacion(error.message, true);
+    } finally {
+        if (boton.isConnected) {
+            boton.disabled = false;
+            boton.textContent = "Guardar Gestación";
+        }
     }
-
-    await cargarGestaciones();
-    mostrarGestacion();
 }
 
 async function cargarListaGestaciones() {
@@ -1521,7 +1577,7 @@ function mostrarPartos() {
                 Puedes cambiarla si el parto ocurrió o se espera en otra fecha.
             </p>
 
-            <button type="button" onclick="guardarParto()">
+            <button id="guardarParto" type="button" onclick="guardarParto()">
                 Guardar Parto
             </button>
         </div>
@@ -1669,6 +1725,8 @@ async function eliminarParto(partoId) {
 }
 
 async function guardarParto() {
+    const boton = document.getElementById("guardarParto");
+    if (boton.disabled) return;
     const datos = {
         gestacion_id: document.getElementById("gestacionParto").value
             ? Number(document.getElementById("gestacionParto").value)
@@ -1677,21 +1735,33 @@ async function guardarParto() {
         fecha_parto: document.getElementById("fechaParto").value
     };
 
-    const respuesta = await fetch(
-        urlApi("partos"),
-        {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify(datos)
+    boton.disabled = true;
+    boton.textContent = "Guardando...";
+    try {
+        const respuesta = await fetch(
+            urlApi("partos"),
+            {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify(datos)
+            }
+        );
+        const resultado = await respuesta.json();
+        if (!respuesta.ok || !resultado.ok) {
+            throw new Error(resultado.mensaje || "No se pudo registrar el parto.");
         }
-    );
 
-    const resultado = await respuesta.json();
-    alert(resultado.mensaje);
-
-    if (resultado.ok) {
         await cargarAnimales();
         mostrarPartos();
+        mostrarAvisoOperacion(resultado.mensaje, false);
+    } catch (error) {
+        console.error("No se pudo registrar el parto:", error);
+        mostrarAvisoOperacion(error.message, true);
+    } finally {
+        if (boton.isConnected) {
+            boton.disabled = false;
+            boton.textContent = "Guardar Parto";
+        }
     }
 }
 
@@ -1746,7 +1816,7 @@ function mostrarPalpaciones() {
             <label>Observaciones</label>
             <textarea id="observacionesPalpacion"
                       placeholder="Notas de la revisión"></textarea>
-            <button type="button" onclick="guardarPalpacion()">
+            <button id="guardarPalpacion" type="button" onclick="guardarPalpacion()">
                 Guardar Palpación
             </button>
         </div>
@@ -1784,6 +1854,10 @@ function actualizarCamposPalpacion() {
 }
 
 async function guardarPalpacion() {
+    const boton = document.getElementById("guardarPalpacion");
+    if (boton.disabled) return;
+    boton.disabled = true;
+    boton.textContent = "Guardando...";
     try {
         const datos = {
             arete: document.getElementById("aretePalpacion").value,
@@ -1816,6 +1890,11 @@ async function guardarPalpacion() {
             "No se pudo guardar la palpación. Compruebe la conexión e inténtelo de nuevo.",
             true
         );
+    } finally {
+        if (boton.isConnected) {
+            boton.disabled = false;
+            boton.textContent = "Guardar Palpación";
+        }
     }
 }
 

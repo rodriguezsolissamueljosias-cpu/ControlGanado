@@ -107,7 +107,7 @@ autenticación; no compartas datos sensibles.
 **Próximos Partos** muestra las gestaciones que no se han finalizado, incluso
 si la fecha probable ya pasó; esas filas se marcan como atrasadas. El contador
 de 30 días solo incluye partos entre hoy y los próximos 30 días, usando la
-fecha local de la computadora. Una gestación deja de estar pendiente al
+fecha local de Centroamérica. Una gestación deja de estar pendiente al
 registrar su parto.
 
 Las alertas de inicio indican cuándo una vaca llega a los siete meses de
@@ -115,17 +115,26 @@ gestación para iniciar el secado, calculado como dos meses antes de la fecha
 probable de parto. El aviso permanece pendiente hasta la fecha estimada del
 parto o hasta que se registre como finalizada.
 
-También se avisa a los 22 días después de un parto para revisar el celo
-postparto; el aviso se repite en los ciclos siguientes mientras no haya una
-gestación activa. Las hembras registradas como crías generan un aviso al
-cumplir 18 meses para revisar el inicio del celo.
+El aviso de celo postparto toma como fecha base **Última fecha de parto**. El
+aviso comienza 22 días después y permanece activo, mostrando el total de días
+transcurridos desde el parto (por ejemplo, 52 días al cumplirse 22 días más un
+mes de 30 días). Se pausa si hay una gestación activa o un nacimiento pendiente
+de confirmar. Registrar una fecha probable en **Próximos Partos** no cambia la
+fecha del último parto real; esta se actualiza al confirmar el resultado del
+nacimiento.
+Las hembras registradas como crías generan un aviso al cumplir 18 meses desde
+su fecha de nacimiento para revisar el inicio del celo.
 
 Al registrar una palpación como **Preñada**, indica los meses estimados que
 informó quien realizó el examen. La aplicación guarda la palpación y crea o
 actualiza la gestación con una fecha de monta aproximada y la fecha probable
 de parto. El tiempo de gestación se calcula a partir de esa fecha estimada.
 Las alertas de seguimiento de palpación aparecen al cumplir tres meses desde
-la palpación anterior.
+la palpación anterior. La tabla distingue **Fecha base (referencia)**, desde
+donde inicia el cálculo, y **Fecha del aviso**, día calculado para actuar. El
+estado muestra si el aviso es para hoy, cuándo está programado o cuántos días
+lleva pendiente. Para secado, la fecha base es el parto probable y el aviso se
+calcula dos meses antes.
 
 En **Inicio** se pueden limpiar las notificaciones visibles sin borrar los
 animales ni sus registros; las alertas limpiadas permanecen descartadas.

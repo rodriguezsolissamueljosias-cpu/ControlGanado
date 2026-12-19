@@ -2,7 +2,7 @@ import sqlite3
 import os
 import tempfile
 import unittest
-from datetime import date, timedelta
+from datetime import date, timedelta, timedelta
 from pathlib import Path
 from unittest.mock import patch
 
@@ -79,6 +79,14 @@ class AccesoPublicoAnimalesTests(unittest.TestCase):
             "partos_anteriores": -1,
         })
         self.assertEqual(respuesta_invalida.status_code, 400)
+
+        fecha_futura = (app_module._fecha_hoy_local() + timedelta(days=1)).isoformat()
+        parto_futuro = self.cliente.post("/animales", json={
+            "arete": "FECHA-PARTO-FUTURA",
+            "sexo": "Hembra",
+            "ultima_fecha_parto": fecha_futura,
+        })
+        self.assertEqual(parto_futuro.status_code, 400)
 
     def test_partos_anteriores_no_vuelve_a_contar_historial_existente_del_arete(self):
         conexion = sqlite3.connect(self.ruta_db)
@@ -185,6 +193,12 @@ class AccesoPublicoAnimalesTests(unittest.TestCase):
             "fecha_nacimiento": "fecha-invalida",
         })
         self.assertEqual(fecha_invalida.status_code, 400)
+        ultima_fecha_futura = self.cliente.put("/animales/VACA-EDITAR", json={
+            "ultima_fecha_parto": (
+                app_module._fecha_hoy_local() + timedelta(days=1)
+            ).isoformat(),
+        })
+        self.assertEqual(ultima_fecha_futura.status_code, 400)
 
     def test_separa_animales_por_finca_y_permite_trasladarlos(self):
         for arete, finca_id in (("A-1", 1), ("B-2", 2)):
