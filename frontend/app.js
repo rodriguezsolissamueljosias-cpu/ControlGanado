@@ -85,25 +85,6 @@ function actualizarNavegacionFinca() {
     }
 }
 
-const colores = [
-    "rojo",
-    "azul",
-    "verde",
-    "amarillo",
-    "naranja",
-    "blanco"
-];
-
-function colorAleatorio() {
-
-    return colores[
-        Math.floor(
-            Math.random() * colores.length
-        )
-    ];
-
-}
-
 function escaparHTML(valor) {
     const caracteres = {
         "&": "&amp;",
@@ -596,8 +577,7 @@ async function guardarAnimal() {
 
         finca_id: fincaActual,
 
-        color:
-            colorAleatorio()
+        color: "amarillo"
 
     };
 
@@ -654,7 +634,7 @@ function crearTarjetaAnimal(animal) {
         onclick="verAnimal('${animal.arete}')">
 
         <div
-            class="arete-shape ${animal.color}">
+            class="arete-shape amarillo">
 
             <div
                 class="arete-numero">
@@ -897,7 +877,7 @@ function crearTarjetaCria(animal) {
         <button type="button"
                 class="arete-card tarjeta-cria"
                 onclick="verDetalleCria('${animal.arete}')">
-            <span class="arete-shape ${animal.color || "blanco"}">
+            <span class="arete-shape amarillo">
                 <span class="arete-numero">${animal.arete}</span>
             </span>
             <span class="arete-dato">${animal.sexo || "Sexo sin registrar"}</span>
@@ -937,7 +917,7 @@ function verDetalleCria(arete) {
                     <p><strong>Raza:</strong> ${escaparHTML(cria.raza || "Sin registrar")}</p>
                     <p><strong>Etapa:</strong> ${escaparHTML(etapaAnimal(cria))}</p>
                     <p><strong>Estado:</strong> ${escaparHTML(cria.estado || "Sin registrar")}</p>
-                    <p><strong>Color del arete:</strong> ${escaparHTML(cria.color || "Sin registrar")}</p>
+                    <p><strong>Color del arete:</strong> Amarillo</p>
                     <p><strong>Observaciones:</strong> ${escaparHTML(cria.observaciones || "Sin observaciones")}</p>
                 </section>
                 <section>
@@ -1143,12 +1123,6 @@ function mostrarEditarAnimal(arete) {
     const animal = animales.find(item => item.arete === arete);
     if (!animal) return;
 
-    const colorOptions = colores.map(color => `
-        <option value="${color}" ${animal.color === color ? "selected" : ""}>
-            ${color}
-        </option>
-    `).join("");
-
     document.getElementById("contenido").innerHTML = `
         <div class="card formulario">
             <div class="section-header">
@@ -1197,8 +1171,7 @@ function mostrarEditarAnimal(arete) {
             <label for="editarEstado">Estado</label>
             <input id="editarEstado" value="${escaparHTML(animal.estado || "")}">
 
-            <label for="editarColor">Color del arete</label>
-            <select id="editarColor">${colorOptions}</select>
+            <p><strong>Color del arete:</strong> Amarillo</p>
 
             <label for="editarObservaciones">Observaciones</label>
             <textarea id="editarObservaciones">${escaparHTML(animal.observaciones || "")}</textarea>
@@ -1229,7 +1202,6 @@ async function guardarCambiosAnimal(arete) {
         arete_madre: document.getElementById("editarAreteMadre").value.trim(),
         arete_padre: document.getElementById("editarAretePadre").value.trim(),
         estado: document.getElementById("editarEstado").value.trim(),
-        color: document.getElementById("editarColor").value,
         observaciones: document.getElementById("editarObservaciones").value.trim()
     };
 
