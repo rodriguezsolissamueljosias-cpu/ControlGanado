@@ -1425,6 +1425,31 @@ function calcularPartoAproximado() {
         fecha.toISOString().slice(0, 10);
 }
 
+function formatearTiempoGestacion(gestacion) {
+    if (gestacion.meses_gestacion == null || gestacion.dias_gestacion == null) {
+        return escaparHTML(
+            gestacion.tiempo_gestacion_estado || "Fecha por revisar"
+        );
+    }
+
+    const partes = [];
+    if (gestacion.meses_gestacion > 0) {
+        partes.push(
+            `${gestacion.meses_gestacion} ${
+                gestacion.meses_gestacion === 1 ? "mes" : "meses"
+            }`
+        );
+    }
+    if (gestacion.dias_gestacion > 0) {
+        partes.push(
+            `${gestacion.dias_gestacion} ${
+                gestacion.dias_gestacion === 1 ? "día" : "días"
+            }`
+        );
+    }
+    return partes.length ? partes.join(" y ") : "0 días";
+}
+
 async function guardarGestacion() {
     const boton = document.getElementById("guardarGestacion");
     if (boton.disabled) return;
@@ -1487,13 +1512,7 @@ async function cargarListaGestaciones() {
         <tr>
             <td>${gestacion.arete}</td>
             <td>${gestacion.fecha_monta}</td>
-            <td>${gestacion.meses_gestacion == null
-                ? "Sin dato"
-                : gestacion.meses_gestacion === 0
-                    ? "Menos de 1 mes"
-                    : `${gestacion.meses_gestacion} ${
-                        gestacion.meses_gestacion === 1 ? "mes" : "meses"
-                    }`}</td>
+            <td>${formatearTiempoGestacion(gestacion)}</td>
             <td>${gestacion.fecha_probable_parto}</td>
             <td>${gestacion.estado}</td>
             <td>

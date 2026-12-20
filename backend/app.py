@@ -639,7 +639,12 @@ def listar_gestaciones():
 
     cursor = conexion.cursor()
     cursor.execute("""
-        SELECT g.*, a.raza
+        SELECT g.*, a.raza,
+               (
+                   SELECT MAX(p.fecha_parto)
+                   FROM partos p
+                   WHERE p.gestacion_id = g.id
+               ) AS fecha_fin_gestacion
         FROM gestaciones g
         LEFT JOIN animales a ON a.arete = g.arete
         WHERE (CAST(? AS INTEGER) IS NULL OR a.finca_id = ?)
@@ -652,14 +657,40 @@ def listar_gestaciones():
     hoy = _fecha_hoy_local()
     for gestacion in gestaciones:
         gestacion["meses_gestacion"] = None
-        if gestacion["estado"] == "Finalizada":
-            continue
+        gestacion["dias_gestacion"] = None
         try:
             fecha_monta = date.fromisoformat(gestacion["fecha_monta"])
         except (TypeError, ValueError):
+            gestacion["tiempo_gestacion_estado"] = "Fecha de monta inválida"
             continue
-        if fecha_monta <= hoy:
-            gestacion["meses_gestacion"] = _meses_completos(fecha_monta, hoy)
+
+        if gestacion["estado"] == "Finalizada":
+            fecha_fin_texto = (
+                gestacion.pop("fecha_fin_gestacion", None)
+                or gestacion["fecha_probable_parto"]
+            )
+        else:
+            gestacion.pop("fecha_fin_gestacion", None)
+            fecha_fin_texto = hoy.isoformat()
+
+        try:
+            fecha_fin = date.fromisoformat(fecha_fin_texto)
+        except (TypeError, ValueError):
+            gestacion["tiempo_gestacion_estado"] = "Fecha de fin inválida"
+            continue
+
+        if gestacion["estado"] != "Finalizada" and fecha_monta > hoy:
+            gestacion["tiempo_gestacion_estado"] = "Aún no inicia"
+            continue
+
+        if fecha_monta > fecha_fin:
+            gestacion["tiempo_gestacion_estado"] = "Fechas por revisar"
+            continue
+
+        meses = _meses_completos(fecha_monta, fecha_fin)
+        fecha_despues_de_meses = _sumar_meses(fecha_monta, meses)
+        gestacion["meses_gestacion"] = meses
+        gestacion["dias_gestacion"] = (fecha_fin - fecha_despues_de_meses).days
 
     return jsonify(gestaciones)
 

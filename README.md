@@ -129,6 +129,9 @@ Al registrar una palpación como **Preñada**, indica los meses estimados que
 informó quien realizó el examen. La aplicación guarda la palpación y crea o
 actualiza la gestación con una fecha de monta aproximada y la fecha probable
 de parto. El tiempo de gestación se calcula a partir de esa fecha estimada.
+La tabla muestra los meses completos y los días adicionales (por ejemplo,
+“5 meses y 1 día”). En gestaciones finalizadas se detiene el cálculo en la fecha
+del parto asociado; si no hay parto registrado, se usa la fecha probable.
 Las alertas de seguimiento de palpación aparecen al cumplir tres meses desde
 la palpación anterior. La tabla distingue **Fecha base (referencia)**, desde
 donde inicia el cálculo, y **Fecha del aviso**, día calculado para actuar. El

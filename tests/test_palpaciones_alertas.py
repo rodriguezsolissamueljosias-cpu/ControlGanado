@@ -385,6 +385,79 @@ class PalpacionesAlertasTests(unittest.TestCase):
         )
         self.assertEqual(avisos[0]["fecha_aviso"], hoy.isoformat())
 
+    def test_tiempo_gestacion_muestra_meses_y_dias_hasta_el_fin_correspondiente(self):
+        hoy = date(2026, 6, 16)
+        conexion = sqlite3.connect(self.ruta_db)
+        try:
+            conexion.executemany(
+                """
+                INSERT INTO animales (arete, sexo, etapa, finca_id)
+                VALUES (?, 'Hembra', 'Ganado', 1)
+                """,
+                (
+                    ("GESTACION-ACTIVA",),
+                    ("GESTACION-FINALIZADA",),
+                    ("GESTACION-FUTURA",),
+                ),
+            )
+            conexion.executemany(
+                """
+                INSERT INTO gestaciones (
+                    id, arete, fecha_monta, fecha_probable_parto, estado
+                )
+                VALUES (?, ?, ?, ?, ?)
+                """,
+                (
+                    (
+                        101,
+                        "GESTACION-ACTIVA",
+                        "2026-01-15",
+                        "2026-10-25",
+                        "Confirmada",
+                    ),
+                    (
+                        102,
+                        "GESTACION-FINALIZADA",
+                        "2026-01-15",
+                        "2026-10-25",
+                        "Finalizada",
+                    ),
+                    (
+                        103,
+                        "GESTACION-FUTURA",
+                        "2026-06-17",
+                        "2027-03-27",
+                        "Activa",
+                    ),
+                ),
+            )
+            conexion.execute(
+                """
+                INSERT INTO partos (arete, gestacion_id, fecha_parto)
+                VALUES (?, ?, ?)
+                """,
+                ("GESTACION-FINALIZADA", 102, "2026-06-16"),
+            )
+            conexion.commit()
+        finally:
+            conexion.close()
+
+        with patch.object(app_module, "_fecha_hoy_local", return_value=hoy):
+            respuesta = self.cliente.get("/gestaciones")
+
+        self.assertEqual(respuesta.status_code, 200)
+        gestaciones = {
+            gestacion["arete"]: gestacion
+            for gestacion in respuesta.get_json()
+        }
+        for arete in ("GESTACION-ACTIVA", "GESTACION-FINALIZADA"):
+            self.assertEqual(gestaciones[arete]["meses_gestacion"], 5)
+            self.assertEqual(gestaciones[arete]["dias_gestacion"], 1)
+        self.assertEqual(
+            gestaciones["GESTACION-FUTURA"]["tiempo_gestacion_estado"],
+            "Aún no inicia",
+        )
+
     def test_descarta_alertas_sin_eliminar_el_animal_ni_crear_alertas_de_celo(self):
         hoy = app_module._fecha_hoy_local()
         conexion = sqlite3.connect(self.ruta_db)
