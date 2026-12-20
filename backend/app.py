@@ -45,7 +45,7 @@ def _meses_completos(fecha_inicio, fecha_fin):
         + fecha_fin.month
         - fecha_inicio.month
     )
-    if fecha_fin.day < fecha_inicio.day:
+    if _sumar_meses(fecha_inicio, meses) > fecha_fin:
         meses -= 1
     return meses
 

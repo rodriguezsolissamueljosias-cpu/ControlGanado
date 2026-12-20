@@ -458,6 +458,27 @@ class PalpacionesAlertasTests(unittest.TestCase):
             "Aún no inicia",
         )
 
+    def test_tiempo_gestacion_cumple_mes_en_ultimo_dia_de_febrero(self):
+        self.agregar_animal("GESTACION-FIN-MES")
+        respuesta = self.cliente.post("/gestaciones", json={
+            "arete": "GESTACION-FIN-MES",
+            "fecha_monta": "2024-01-31",
+            "fecha_probable_parto": "2024-10-10",
+        })
+        self.assertEqual(respuesta.status_code, 201)
+
+        with patch.object(
+            app_module,
+            "_fecha_hoy_local",
+            return_value=date(2024, 2, 29),
+        ):
+            respuesta_lista = self.cliente.get("/gestaciones")
+
+        self.assertEqual(respuesta_lista.status_code, 200)
+        gestacion = respuesta_lista.get_json()[0]
+        self.assertEqual(gestacion["meses_gestacion"], 1)
+        self.assertEqual(gestacion["dias_gestacion"], 0)
+
     def test_descarta_alertas_sin_eliminar_el_animal_ni_crear_alertas_de_celo(self):
         hoy = app_module._fecha_hoy_local()
         conexion = sqlite3.connect(self.ruta_db)
