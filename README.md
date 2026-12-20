@@ -137,7 +137,9 @@ lleva pendiente. Para secado, la fecha base es el parto probable y el aviso se
 calcula dos meses antes.
 
 En **Inicio** se pueden limpiar las notificaciones visibles sin borrar los
-animales ni sus registros; las alertas limpiadas permanecen descartadas.
+animales ni sus registros. Una alerta activa limpiada vuelve a aparecer después
+de 15 días si todavía no se ha atendido; volver a limpiarla inicia otro periodo
+de 15 días.
 
 ## Manejo de crías
 

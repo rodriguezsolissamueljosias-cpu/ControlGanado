@@ -390,7 +390,8 @@ async function cargarAlertasInicio() {
                 Los días indican cuánto falta o desde cuándo está pendiente.
                 El celo posparto se cuenta desde la fecha del último parto:
                 el aviso inicia al día 22 y muestra los días transcurridos desde
-                el parto mientras no haya gestación activa.
+                el parto mientras no haya gestación activa. Al limpiar una
+                alerta, reaparece en 15 días si todavía sigue activa.
             </p>
             <div class="tabla-responsive"><table class="tabla">
             <thead><tr>

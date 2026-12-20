@@ -19,6 +19,7 @@ app = Flask(__name__)
 INTERVALO_PALPACION_MESES = 3
 MESES_ANTES_PARTO_PARA_SECADO = 2
 DIAS_PRIMER_CELO_POSTPARTO = 22
+DIAS_REAPARICION_ALERTA = 15
 MESES_PRIMER_CELO_NOVILLA = 18
 FRONTEND_DIR = (
     Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent.parent))
@@ -1610,7 +1611,17 @@ def _generar_alertas(finca_id):
     for alerta in alertas:
         alerta["id"] = _id_alerta(alerta)
 
-    cursor.execute("SELECT id FROM alertas_descartadas")
+    fecha_limite_descartadas = (
+        hoy - timedelta(days=DIAS_REAPARICION_ALERTA)
+    ).isoformat()
+    cursor.execute(
+        """
+        SELECT id
+        FROM alertas_descartadas
+        WHERE fecha_descartada > ?
+        """,
+        (fecha_limite_descartadas,)
+    )
     descartadas = {fila["id"] for fila in cursor.fetchall()}
     conexion.close()
     return [alerta for alerta in alertas if alerta["id"] not in descartadas]
@@ -1655,7 +1666,8 @@ def descartar_alertas():
         cursor.execute("""
             INSERT INTO alertas_descartadas (id, fecha_descartada)
             VALUES (?, ?)
-            ON CONFLICT (id) DO NOTHING
+            ON CONFLICT (id) DO UPDATE
+            SET fecha_descartada = excluded.fecha_descartada
         """, (alerta_id, fecha_descartada))
     conexion.commit()
     conexion.close()

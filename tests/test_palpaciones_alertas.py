@@ -386,7 +386,7 @@ class PalpacionesAlertasTests(unittest.TestCase):
         self.assertEqual(avisos[0]["fecha_aviso"], hoy.isoformat())
 
     def test_descarta_alertas_sin_eliminar_el_animal_ni_crear_alertas_de_celo(self):
-        hoy = date.today()
+        hoy = app_module._fecha_hoy_local()
         conexion = sqlite3.connect(self.ruta_db)
         try:
             conexion.execute(
@@ -431,6 +431,13 @@ class PalpacionesAlertasTests(unittest.TestCase):
 
         self.assertEqual(respuesta.status_code, 200)
         self.assertEqual(respuesta.get_json()["cantidad"], 1)
+        self.assertNotIn(
+            alerta["id"],
+            {
+                item["id"]
+                for item in self.cliente.get("/alertas").get_json()
+            }
+        )
         conexion = sqlite3.connect(self.ruta_db)
         try:
             existe = conexion.execute(
@@ -440,6 +447,76 @@ class PalpacionesAlertasTests(unittest.TestCase):
         finally:
             conexion.close()
         self.assertIsNotNone(existe)
+
+    def test_alerta_limpiada_reaparece_a_los_15_dias_y_reinicia_al_limpiar(self):
+        hoy = app_module._fecha_hoy_local()
+        arete = "ALERTA-REAPARECE"
+        conexion = sqlite3.connect(self.ruta_db)
+        try:
+            conexion.execute(
+                """
+                INSERT INTO animales (
+                    arete, sexo, etapa, finca_id, ultima_fecha_parto
+                )
+                VALUES (?, 'Hembra', 'Ganado', 1, ?)
+                """,
+                (arete, (hoy - timedelta(days=22)).isoformat()),
+            )
+            conexion.commit()
+        finally:
+            conexion.close()
+
+        alerta = next(
+            item for item in self.cliente.get("/alertas").get_json()
+            if item["arete"] == arete and item["tipo"] == "celo_postparto"
+        )
+        respuesta = self.cliente.post(
+            "/alertas/descartar",
+            json={"ids": [alerta["id"]]},
+        )
+        self.assertEqual(respuesta.status_code, 200)
+        self.assertNotIn(
+            alerta["id"],
+            {item["id"] for item in self.cliente.get("/alertas").get_json()}
+        )
+
+        conexion = sqlite3.connect(self.ruta_db)
+        try:
+            conexion.execute(
+                "UPDATE alertas_descartadas SET fecha_descartada = ? WHERE id = ?",
+                ((hoy - timedelta(days=14)).isoformat(), alerta["id"]),
+            )
+            conexion.commit()
+        finally:
+            conexion.close()
+        self.assertNotIn(
+            alerta["id"],
+            {item["id"] for item in self.cliente.get("/alertas").get_json()}
+        )
+
+        conexion = sqlite3.connect(self.ruta_db)
+        try:
+            conexion.execute(
+                "UPDATE alertas_descartadas SET fecha_descartada = ? WHERE id = ?",
+                ((hoy - timedelta(days=15)).isoformat(), alerta["id"]),
+            )
+            conexion.commit()
+        finally:
+            conexion.close()
+        self.assertIn(
+            alerta["id"],
+            {item["id"] for item in self.cliente.get("/alertas").get_json()}
+        )
+
+        respuesta_relimpieza = self.cliente.post(
+            "/alertas/descartar",
+            json={"ids": [alerta["id"]]},
+        )
+        self.assertEqual(respuesta_relimpieza.status_code, 200)
+        self.assertNotIn(
+            alerta["id"],
+            {item["id"] for item in self.cliente.get("/alertas").get_json()}
+        )
 
     def test_registra_palpacion_valida_y_rechaza_fecha_futura(self):
         self.agregar_animal("A-1")
