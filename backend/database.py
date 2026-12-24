@@ -277,6 +277,24 @@ def _crear_base_sqlite():
         fecha_descartada TEXT NOT NULL
     )
     """)
+    cursor.execute("""
+    CREATE TABLE IF NOT EXISTS configuracion_notificaciones (
+        id INTEGER PRIMARY KEY,
+        numero_telefono TEXT NOT NULL,
+        canal TEXT NOT NULL,
+        habilitadas INTEGER NOT NULL,
+        fecha_actualizada TEXT NOT NULL
+    )
+    """)
+    cursor.execute("""
+    CREATE TABLE IF NOT EXISTS alertas_externas_enviadas (
+        alerta_id TEXT NOT NULL,
+        canal TEXT NOT NULL,
+        fecha_enviada TEXT NOT NULL,
+        sid_mensaje TEXT NOT NULL,
+        PRIMARY KEY (alerta_id, canal)
+    )
+    """)
 
     for columna, tipo in (
         ("arete_madre", "TEXT"),
@@ -467,6 +485,24 @@ def _crear_base_postgres():
         CREATE TABLE IF NOT EXISTS alertas_descartadas (
             id TEXT PRIMARY KEY,
             fecha_descartada TEXT NOT NULL
+        )
+    """)
+    cursor.execute("""
+        CREATE TABLE IF NOT EXISTS configuracion_notificaciones (
+            id INTEGER PRIMARY KEY,
+            numero_telefono TEXT NOT NULL,
+            canal TEXT NOT NULL,
+            habilitadas INTEGER NOT NULL,
+            fecha_actualizada TEXT NOT NULL
+        )
+    """)
+    cursor.execute("""
+        CREATE TABLE IF NOT EXISTS alertas_externas_enviadas (
+            alerta_id TEXT NOT NULL,
+            canal TEXT NOT NULL,
+            fecha_enviada TEXT NOT NULL,
+            sid_mensaje TEXT NOT NULL,
+            PRIMARY KEY (alerta_id, canal)
         )
     """)
     cursor.execute("""

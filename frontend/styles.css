@@ -127,6 +127,16 @@ textarea {
 
 }
 
+input[type="checkbox"] {
+    width: auto;
+    margin: 0 8px 0 0;
+}
+
+.notificaciones-toggle {
+    display: flex;
+    align-items: center;
+}
+
 textarea {
     resize: vertical;
     min-height: 120px;
@@ -214,6 +224,12 @@ textarea {
     padding: 10px 14px;
     cursor: pointer;
     font-weight: 600;
+}
+
+.formulario button.boton-secundario {
+    background: #e8f5e9;
+    color: #1b5e20;
+    border: 1px solid #c8e6c9;
 }
 
 .selector-fincas,

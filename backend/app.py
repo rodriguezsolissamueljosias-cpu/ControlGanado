@@ -1,12 +1,18 @@
 from flask import Flask, request, jsonify, send_from_directory
 from flask_cors import CORS
 
+import base64
 import calendar
 import hashlib
+import hmac
 import json
-import sqlite3
 import os
+import re
+import sqlite3
 import sys
+import urllib.error
+import urllib.parse
+import urllib.request
 from pathlib import Path
 from datetime import date, datetime, timedelta, timezone
 
@@ -64,6 +70,194 @@ def _id_alerta(alerta):
         separators=(",", ":")
     ).encode("utf-8")
     return hashlib.sha256(contenido).hexdigest()
+
+
+class ErrorNotificacionExterna(Exception):
+    pass
+
+
+def _validar_token_notificaciones(nombre_variable):
+    token_configurado = os.environ.get(nombre_variable, "").strip()
+    if not token_configurado:
+        return jsonify({
+            "ok": False,
+            "mensaje": (
+                f"Configure la variable {nombre_variable} en el servidor."
+            )
+        }), 503
+
+    longitud_minima = 16 if nombre_variable == "CRON_SECRET" else 32
+    if (
+        len(token_configurado) < longitud_minima
+        or not token_configurado.isascii()
+    ):
+        return jsonify({
+            "ok": False,
+            "mensaje": (
+                f"{nombre_variable} debe tener al menos "
+                f"{longitud_minima} caracteres ASCII."
+            )
+        }), 503
+
+    encabezado = request.headers.get("Authorization", "")
+    prefijo = "Bearer "
+    token_recibido = (
+        encabezado[len(prefijo):]
+        if encabezado.startswith(prefijo)
+        else ""
+    )
+    if (
+        not token_recibido.isascii()
+        or not hmac.compare_digest(token_recibido, token_configurado)
+    ):
+        return jsonify({
+            "ok": False,
+            "mensaje": "La clave de notificaciones no es válida."
+        }), 401
+    return None
+
+
+def _configuracion_notificaciones():
+    conexion = conectar_base_datos(DB_PATH)
+    try:
+        fila = conexion.execute("""
+            SELECT numero_telefono, canal, habilitadas
+            FROM configuracion_notificaciones
+            WHERE id = 1
+        """).fetchone()
+    finally:
+        conexion.close()
+
+    if fila is None:
+        return {
+            "numero_telefono": "",
+            "canal": "whatsapp",
+            "habilitadas": False,
+        }
+    return {
+        "numero_telefono": fila["numero_telefono"],
+        "canal": fila["canal"],
+        "habilitadas": bool(fila["habilitadas"]),
+    }
+
+
+def _mensaje_alerta_externa(alerta):
+    tipo = {
+        "celo_postparto": "Celo postparto",
+        "primer_celo": "Celo de novilla",
+        "parto": "Próximo parto",
+        "secado": "Secado",
+        "regreso_lecheria": "Regreso a lechería",
+        "palpacion": "Palpación",
+    }.get(alerta["tipo"], alerta["tipo"])
+    fecha = alerta.get("fecha_aviso") or "sin fecha"
+    motivo = " ".join((alerta.get("mensaje") or "").split())
+    return (
+        f"{tipo} {alerta['arete']}: {motivo} Fecha: {fecha}."
+    )
+
+
+def _enviar_mensaje_twilio(canal, numero_telefono, mensaje):
+    account_sid = os.environ.get("TWILIO_ACCOUNT_SID", "").strip()
+    api_key = os.environ.get("TWILIO_API_KEY", "").strip()
+    api_secret = os.environ.get("TWILIO_API_SECRET", "").strip()
+    if not account_sid or not api_key or not api_secret:
+        raise ErrorNotificacionExterna(
+            "Configure TWILIO_ACCOUNT_SID, TWILIO_API_KEY y "
+            "TWILIO_API_SECRET."
+        )
+
+    campos = {"To": numero_telefono}
+    if canal == "sms":
+        remitente = os.environ.get("TWILIO_SMS_FROM", "").strip()
+        if not remitente:
+            raise ErrorNotificacionExterna(
+                "Configure TWILIO_SMS_FROM para enviar SMS."
+            )
+        campos.update({
+            "From": remitente,
+            "Body": f"🐄 Alerta Ganadera: {mensaje} Revisa la app.",
+        })
+    elif canal == "whatsapp":
+        remitente = os.environ.get("TWILIO_WHATSAPP_FROM", "").strip()
+        servicio = os.environ.get(
+            "TWILIO_MESSAGING_SERVICE_SID", ""
+        ).strip()
+        plantilla = os.environ.get(
+            "TWILIO_WHATSAPP_CONTENT_SID", ""
+        ).strip()
+        if not remitente or not servicio or not plantilla:
+            raise ErrorNotificacionExterna(
+                "Configure el remitente, Messaging Service y plantilla "
+                "aprobada de WhatsApp."
+            )
+        destino = numero_telefono
+        if not destino.startswith("whatsapp:"):
+            destino = f"whatsapp:{destino}"
+        if not remitente.startswith("whatsapp:"):
+            remitente = f"whatsapp:{remitente}"
+        campos.update({
+            "To": destino,
+            "From": remitente,
+            "MessagingServiceSid": servicio,
+            "ContentSid": plantilla,
+            "ContentVariables": json.dumps(
+                {"1": mensaje},
+                ensure_ascii=False,
+            ),
+        })
+    else:
+        raise ErrorNotificacionExterna("El canal de envío no es válido.")
+
+    credenciales = base64.b64encode(
+        f"{api_key}:{api_secret}".encode("utf-8")
+    ).decode("ascii")
+    solicitud = urllib.request.Request(
+        (
+            "https://api.twilio.com/2010-04-01/Accounts/"
+            f"{account_sid}/Messages.json"
+        ),
+        data=urllib.parse.urlencode(campos).encode("utf-8"),
+        headers={
+            "Authorization": f"Basic {credenciales}",
+            "Content-Type": "application/x-www-form-urlencoded",
+        },
+        method="POST",
+    )
+    try:
+        with urllib.request.urlopen(solicitud, timeout=15) as respuesta:
+            resultado = json.loads(respuesta.read().decode("utf-8"))
+    except urllib.error.HTTPError as error:
+        error.close()
+        raise ErrorNotificacionExterna(
+            f"Twilio rechazó el mensaje por {canal} (HTTP {error.code})."
+        ) from error
+    except urllib.error.URLError as error:
+        raise ErrorNotificacionExterna(
+            f"No se pudo conectar con Twilio para enviar por {canal}."
+        ) from error
+    except TimeoutError as error:
+        raise ErrorNotificacionExterna(
+            f"Twilio tardó demasiado en responder al envío por {canal}."
+        ) from error
+    except (UnicodeDecodeError, json.JSONDecodeError) as error:
+        raise ErrorNotificacionExterna(
+            "Twilio devolvió una respuesta no válida."
+        ) from error
+
+    if not isinstance(resultado, dict):
+        raise ErrorNotificacionExterna(
+            "Twilio devolvió una respuesta no válida."
+        )
+    sid = resultado.get("sid")
+    if not isinstance(sid, str) or not sid:
+        raise ErrorNotificacionExterna(
+            "Twilio aceptó una respuesta sin identificador de mensaje."
+        )
+    return {
+        "sid": sid,
+        "estado": resultado.get("status", "accepted"),
+    }
 
 
 def _finca_id_consultada():
@@ -1444,7 +1638,7 @@ def listar_alertas():
     return jsonify(_generar_alertas(finca_id))
 
 
-def _generar_alertas(finca_id):
+def _generar_alertas(finca_id, incluir_descartadas=False):
     conexion = conectar_base_datos(DB_PATH)
     cursor = conexion.cursor()
     hoy = _fecha_hoy_local()
@@ -1677,7 +1871,298 @@ def _generar_alertas(finca_id):
     )
     descartadas = {fila["id"] for fila in cursor.fetchall()}
     conexion.close()
+    if incluir_descartadas:
+        return alertas
     return [alerta for alerta in alertas if alerta["id"] not in descartadas]
+
+
+def _alerta_externa_ya_enviada(alerta_id, canal):
+    conexion = conectar_base_datos(DB_PATH)
+    try:
+        fila = conexion.execute("""
+            SELECT 1
+            FROM alertas_externas_enviadas
+            WHERE alerta_id = ? AND canal = ?
+        """, (alerta_id, canal)).fetchone()
+    finally:
+        conexion.close()
+    return fila is not None
+
+
+def _registrar_alerta_externa_enviada(alerta_id, canal, sid):
+    conexion = conectar_base_datos(DB_PATH)
+    try:
+        conexion.execute("""
+            INSERT INTO alertas_externas_enviadas (
+                alerta_id, canal, fecha_enviada, sid_mensaje
+            )
+            VALUES (?, ?, ?, ?)
+            ON CONFLICT (alerta_id, canal) DO NOTHING
+        """, (
+            alerta_id,
+            canal,
+            datetime.now(timezone.utc).isoformat(),
+            sid,
+        ))
+        conexion.commit()
+    finally:
+        conexion.close()
+
+
+def _enviar_canal_alerta(alerta, configuracion, canal, registrar):
+    if registrar and _alerta_externa_ya_enviada(alerta["id"], canal):
+        return False
+    resultado = _enviar_mensaje_twilio(
+        canal,
+        configuracion["numero_telefono"],
+        _mensaje_alerta_externa(alerta),
+    )
+    if registrar:
+        _registrar_alerta_externa_enviada(
+            alerta["id"],
+            canal,
+            resultado["sid"],
+        )
+    return True
+
+
+def _enviar_alerta_configurada(alerta, configuracion, registrar):
+    canales_enviados = []
+    errores = []
+    avisos = []
+
+    if configuracion["canal"] not in ("whatsapp", "sms", "ambos"):
+        return {
+            "canales_enviados": canales_enviados,
+            "errores": ["El canal guardado no es válido."],
+            "avisos": avisos,
+        }
+
+    if configuracion["canal"] == "whatsapp":
+        try:
+            if _enviar_canal_alerta(
+                alerta, configuracion, "whatsapp", registrar
+            ):
+                canales_enviados.append("whatsapp")
+        except ErrorNotificacionExterna as error:
+            if os.environ.get("TWILIO_SMS_FROM", "").strip():
+                try:
+                    if _enviar_canal_alerta(
+                        alerta, configuracion, "sms", registrar
+                    ):
+                        canales_enviados.append("sms")
+                    avisos.append(
+                        "WhatsApp no estuvo disponible; se usó SMS."
+                    )
+                except ErrorNotificacionExterna as error_sms:
+                    errores.append(str(error))
+                    errores.append(str(error_sms))
+            else:
+                errores.append(str(error))
+        return {
+            "canales_enviados": canales_enviados,
+            "errores": errores,
+            "avisos": avisos,
+        }
+
+    canales = (
+        ("whatsapp", "sms")
+        if configuracion["canal"] == "ambos"
+        else ("sms",)
+    )
+    for canal in canales:
+        try:
+            if _enviar_canal_alerta(
+                alerta, configuracion, canal, registrar
+            ):
+                canales_enviados.append(canal)
+        except ErrorNotificacionExterna as error:
+            errores.append(str(error))
+    return {
+        "canales_enviados": canales_enviados,
+        "errores": errores,
+        "avisos": avisos,
+    }
+
+
+@app.route("/notificaciones/configuracion", methods=["GET"])
+def obtener_configuracion_notificaciones():
+    error_autorizacion = _validar_token_notificaciones(
+        "NOTIFICATIONS_ADMIN_TOKEN"
+    )
+    if error_autorizacion:
+        return error_autorizacion
+    respuesta = jsonify(_configuracion_notificaciones())
+    respuesta.headers["Cache-Control"] = "no-store"
+    return respuesta
+
+
+@app.route("/notificaciones/configuracion", methods=["PUT"])
+def guardar_configuracion_notificaciones():
+    error_autorizacion = _validar_token_notificaciones(
+        "NOTIFICATIONS_ADMIN_TOKEN"
+    )
+    if error_autorizacion:
+        return error_autorizacion
+
+    datos = request.get_json(silent=True)
+    if not isinstance(datos, dict):
+        return jsonify({
+            "ok": False,
+            "mensaje": "Envía la configuración en formato JSON."
+        }), 400
+
+    numero_telefono = datos.get("numero_telefono")
+    canal = datos.get("canal")
+    habilitadas = datos.get("habilitadas")
+    if (
+        not isinstance(numero_telefono, str)
+        or re.fullmatch(r"\+[1-9][0-9]{7,14}", numero_telefono) is None
+    ):
+        return jsonify({
+            "ok": False,
+            "mensaje": (
+                "Escribe el teléfono en formato internacional, por ejemplo "
+                "+50612345678."
+            )
+        }), 400
+    if canal not in ("whatsapp", "sms", "ambos"):
+        return jsonify({
+            "ok": False,
+            "mensaje": "Elige WhatsApp, SMS o ambos canales."
+        }), 400
+    if not isinstance(habilitadas, bool):
+        return jsonify({
+            "ok": False,
+            "mensaje": "Indica si las notificaciones externas están activas."
+        }), 400
+
+    conexion = conectar_base_datos(DB_PATH)
+    try:
+        conexion.execute("""
+            INSERT INTO configuracion_notificaciones (
+                id, numero_telefono, canal, habilitadas, fecha_actualizada
+            )
+            VALUES (1, ?, ?, ?, ?)
+            ON CONFLICT (id) DO UPDATE SET
+                numero_telefono = excluded.numero_telefono,
+                canal = excluded.canal,
+                habilitadas = excluded.habilitadas,
+                fecha_actualizada = excluded.fecha_actualizada
+        """, (
+            numero_telefono,
+            canal,
+            int(habilitadas),
+            datetime.now(timezone.utc).isoformat(),
+        ))
+        conexion.commit()
+    finally:
+        conexion.close()
+
+    return jsonify({
+        "ok": True,
+        "mensaje": "Configuración de notificaciones guardada."
+    })
+
+
+@app.route("/notificaciones/prueba", methods=["POST"])
+def enviar_notificacion_de_prueba():
+    error_autorizacion = _validar_token_notificaciones(
+        "NOTIFICATIONS_ADMIN_TOKEN"
+    )
+    if error_autorizacion:
+        return error_autorizacion
+
+    configuracion = _configuracion_notificaciones()
+    if not configuracion["numero_telefono"]:
+        return jsonify({
+            "ok": False,
+            "mensaje": "Guarda primero un número de teléfono."
+        }), 409
+    alerta_prueba = {
+        "tipo": "prueba",
+        "arete": "PRUEBA",
+        "fecha_aviso": _fecha_hoy_local().isoformat(),
+        "mensaje": "Este es un mensaje de prueba de Control Ganado.",
+    }
+    resultado = _enviar_alerta_configurada(
+        alerta_prueba,
+        configuracion,
+        registrar=False,
+    )
+    if resultado["errores"]:
+        return jsonify({
+            "ok": False,
+            "mensaje": "No se pudo enviar por todos los canales elegidos.",
+            **resultado,
+        }), 502
+    return jsonify({
+        "ok": True,
+        "mensaje": (
+            "Twilio aceptó y puso en cola el mensaje; comprueba que llegó "
+            "al teléfono."
+        ),
+        **resultado,
+    })
+
+
+@app.route("/cron/notificaciones", methods=["GET"])
+def enviar_alertas_externas_programadas():
+    error_autorizacion = _validar_token_notificaciones("CRON_SECRET")
+    if error_autorizacion:
+        return error_autorizacion
+
+    if os.environ.get("CONTROL_GANADO_SOLO_CONSULTA") == "1":
+        return jsonify({
+            "ok": True,
+            "mensaje": "Los envíos externos están desactivados en consulta.",
+            "enviadas": 0,
+        })
+
+    configuracion = _configuracion_notificaciones()
+    if not configuracion["habilitadas"]:
+        return jsonify({
+            "ok": True,
+            "mensaje": "Las notificaciones externas están desactivadas.",
+            "enviadas": 0,
+        })
+
+    alertas = _generar_alertas(None, incluir_descartadas=True)
+    enviadas = 0
+    errores = []
+    avisos = []
+    for alerta in alertas:
+        resultado = _enviar_alerta_configurada(
+            alerta,
+            configuracion,
+            registrar=True,
+        )
+        enviadas += len(resultado["canales_enviados"])
+        if resultado["errores"]:
+            errores.extend(
+                f"{alerta['tipo']} {alerta['arete']}: {error}"
+                for error in resultado["errores"]
+            )
+        if resultado["avisos"]:
+            avisos.extend(
+                f"{alerta['tipo']} {alerta['arete']}: {aviso}"
+                for aviso in resultado["avisos"]
+            )
+
+    if errores:
+        return jsonify({
+            "ok": False,
+            "mensaje": "Algunas alertas no pudieron enviarse.",
+            "enviadas": enviadas,
+            "errores": errores[:20],
+            "errores_totales": len(errores),
+            "avisos": avisos[:20],
+        }), 502
+    return jsonify({
+        "ok": True,
+        "enviadas": enviadas,
+        "avisos": avisos[:20],
+    })
 
 
 @app.route("/alertas/descartar", methods=["POST"])

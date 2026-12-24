@@ -20,6 +20,8 @@ let errorAlertas = "";
 
 let fincaActual = null;
 
+let tokenNotificacionesAdmin = "";
+
 const contenidoApp = document.getElementById("contenido");
 if (contenidoApp) {
     const observadorAutocompletado = new MutationObserver(() => {
@@ -127,6 +129,210 @@ function mostrarAvisoOperacion(mensaje, esError) {
     aviso.setAttribute("role", esError ? "alert" : "status");
     aviso.textContent = mensaje;
     contenido.prepend(aviso);
+}
+
+function mostrarFormularioClaveNotificaciones(mensaje = "") {
+    document.getElementById("contenido").innerHTML = `
+        <section class="card formulario">
+            <h1>Configuración de notificaciones</h1>
+            <p>Esta sección está protegida por una clave administrativa.</p>
+            <label for="claveAdminNotificaciones">Clave de notificaciones</label>
+            <input id="claveAdminNotificaciones" type="password"
+                   autocomplete="off" required>
+            <button type="button" class="boton-accion"
+                    onclick="abrirConfiguracionNotificaciones()">
+                Continuar
+            </button>
+            <p id="estadoConfiguracionNotificaciones" role="status">
+                ${escaparHTML(mensaje)}
+            </p>
+        </section>
+    `;
+}
+
+function mostrarConfiguracionNotificaciones() {
+    if (!tokenNotificacionesAdmin) {
+        mostrarFormularioClaveNotificaciones();
+        return;
+    }
+    cargarConfiguracionNotificaciones();
+}
+
+function obtenerRespuestaNotificaciones(respuesta) {
+    return respuesta.json().then(datos => {
+        if (!respuesta.ok) {
+            const detalles = [
+                datos && datos.mensaje,
+                Array.isArray(datos && datos.canales_enviados)
+                    && datos.canales_enviados.length
+                    ? `Canales enviados: ${datos.canales_enviados.join(", ")}.`
+                    : "",
+                Array.isArray(datos && datos.errores)
+                    ? datos.errores.join(" ")
+                    : ""
+            ].filter(Boolean);
+            throw new Error(
+                detalles.join(" ") || `Error HTTP ${respuesta.status}`
+            );
+        }
+        return datos;
+    });
+}
+
+async function abrirConfiguracionNotificaciones() {
+    const clave = document.getElementById(
+        "claveAdminNotificaciones"
+    ).value.trim();
+    if (!clave) {
+        mostrarFormularioClaveNotificaciones("Escribe la clave.");
+        return;
+    }
+    tokenNotificacionesAdmin = clave;
+    await cargarConfiguracionNotificaciones();
+}
+
+async function cargarConfiguracionNotificaciones(mensaje = "") {
+    try {
+        const respuesta = await fetch(
+            `${API_BASE_URL}/notificaciones/configuracion`,
+            {
+                headers: {
+                    Authorization: `Bearer ${tokenNotificacionesAdmin}`
+                }
+            }
+        );
+        const configuracion = await obtenerRespuestaNotificaciones(respuesta);
+        document.getElementById("contenido").innerHTML = `
+            <section class="card formulario">
+                <h1>Configuración de notificaciones</h1>
+                <p>Las alertas internas de la app seguirán activas.</p>
+                <label for="telefonoNotificaciones">
+                    Teléfono personal (formato internacional)
+                </label>
+                <input id="telefonoNotificaciones" type="tel"
+                       inputmode="tel" placeholder="+50612345678"
+                       value="${escaparHTML(configuracion.numero_telefono)}"
+                       required>
+                <label for="canalNotificaciones">Canales</label>
+                <select id="canalNotificaciones">
+                    <option value="whatsapp"
+                        ${configuracion.canal === "whatsapp" ? "selected" : ""}>
+                        WhatsApp (SMS si Twilio rechaza WhatsApp)
+                    </option>
+                    <option value="sms"
+                        ${configuracion.canal === "sms" ? "selected" : ""}>
+                        SMS
+                    </option>
+                    <option value="ambos"
+                        ${configuracion.canal === "ambos" ? "selected" : ""}>
+                        WhatsApp y SMS
+                    </option>
+                </select>
+                <label class="notificaciones-toggle">
+                    <input id="notificacionesExternasActivas" type="checkbox"
+                           ${configuracion.habilitadas ? "checked" : ""}>
+                    Enviar alertas automáticamente
+                </label>
+                <button type="button" class="boton-accion"
+                        onclick="guardarConfiguracionNotificaciones()">
+                    Guardar configuración
+                </button>
+                <button type="button" class="boton-secundario"
+                        onclick="probarNotificacionesExternas()">
+                    Enviar mensaje de prueba
+                </button>
+                <button type="button" class="boton-secundario"
+                        onclick="cerrarConfiguracionNotificaciones()">
+                    Cerrar configuración
+                </button>
+                <p id="estadoConfiguracionNotificaciones" role="status">
+                    ${escaparHTML(mensaje)}
+                </p>
+                <p class="texto-ayuda">
+                    Los mensajes automáticos se revisan una vez al día en el
+                    servidor. El equipo personal no necesita estar encendido.
+                </p>
+            </section>
+        `;
+    } catch (error) {
+        tokenNotificacionesAdmin = "";
+        mostrarFormularioClaveNotificaciones(error.message);
+    }
+}
+
+async function guardarConfiguracionNotificaciones() {
+    const estado = document.getElementById(
+        "estadoConfiguracionNotificaciones"
+    );
+    const datos = {
+        numero_telefono: document.getElementById(
+            "telefonoNotificaciones"
+        ).value.trim(),
+        canal: document.getElementById("canalNotificaciones").value,
+        habilitadas: document.getElementById(
+            "notificacionesExternasActivas"
+        ).checked
+    };
+    try {
+        const respuesta = await fetch(
+            `${API_BASE_URL}/notificaciones/configuracion`,
+            {
+                method: "PUT",
+                headers: {
+                    Authorization: `Bearer ${tokenNotificacionesAdmin}`,
+                    "Content-Type": "application/json"
+                },
+                body: JSON.stringify(datos)
+            }
+        );
+        const resultado = await obtenerRespuestaNotificaciones(respuesta);
+        estado.textContent = resultado.mensaje;
+        estado.classList.remove("aviso-operacion", "aviso-error");
+        return true;
+    } catch (error) {
+        estado.textContent = error.message;
+        estado.classList.add("aviso-operacion", "aviso-error");
+        return false;
+    }
+}
+
+async function probarNotificacionesExternas() {
+    if (!await guardarConfiguracionNotificaciones()) return;
+
+    const estado = document.getElementById(
+        "estadoConfiguracionNotificaciones"
+    );
+    estado.textContent = "Enviando mensaje de prueba...";
+    estado.classList.remove("aviso-operacion", "aviso-error");
+    try {
+        const respuesta = await fetch(
+            `${API_BASE_URL}/notificaciones/prueba`,
+            {
+                method: "POST",
+                headers: {
+                    Authorization: `Bearer ${tokenNotificacionesAdmin}`
+                }
+            }
+        );
+        const resultado = await obtenerRespuestaNotificaciones(respuesta);
+        estado.textContent = [
+            resultado.mensaje,
+            resultado.canales_enviados.length
+                ? `Canales: ${resultado.canales_enviados.join(", ")}.`
+                : "",
+            ...(resultado.avisos || [])
+        ].filter(Boolean).join(" ");
+    } catch (error) {
+        estado.textContent = error.message;
+        estado.classList.add("aviso-operacion", "aviso-error");
+    }
+}
+
+function cerrarConfiguracionNotificaciones() {
+    tokenNotificacionesAdmin = "";
+    mostrarFormularioClaveNotificaciones(
+        "Se cerró la configuración protegida."
+    );
 }
 
 async function cargarAnimales() {
