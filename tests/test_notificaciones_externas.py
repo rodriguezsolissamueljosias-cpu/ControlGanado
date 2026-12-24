@@ -44,21 +44,39 @@ class NotificacionesExternasTests(unittest.TestCase):
         canal="sms",
         habilitadas=False,
         numeros_telefono=None,
-        chat_ids=None,
     ):
         if numeros_telefono is None:
             numeros_telefono = ["+50680000001"]
-        if chat_ids is None:
-            chat_ids = []
         return self.cliente.put(
             "/notificaciones/configuracion",
             headers=self.headers_admin,
             json={
                 "numeros_telefono": numeros_telefono,
-                "chat_ids": chat_ids,
                 "canal": canal,
                 "habilitadas": habilitadas,
             },
+        )
+
+    def suscripcion_push(self, identificador="telefono"):
+        return {
+            "endpoint": (
+                "https://fcm.googleapis.com/fcm/send/"
+                f"{identificador}"
+            ),
+            "keys": {
+                "p256dh": "A" * 87,
+                "auth": "B" * 22,
+            },
+        }
+
+    def guardar_suscripcion_push(self, suscripcion=None, clave=True):
+        if suscripcion is None:
+            suscripcion = self.suscripcion_push()
+        headers = self.headers_admin if clave else {}
+        return self.cliente.post(
+            "/notificaciones/push/suscripcion",
+            headers=headers,
+            json={"suscripcion": suscripcion},
         )
 
     def test_configuracion_requiere_clave_y_persiste_numero_y_canal(self):
@@ -84,13 +102,14 @@ class NotificacionesExternasTests(unittest.TestCase):
                     "+50680000001",
                     "+50680000002",
                 ],
-                "chat_ids": [],
+                "suscripciones_push": 0,
+                "push_configurado": False,
                 "canal": "ambos",
                 "habilitadas": True,
             },
         )
 
-    def test_migracion_agrega_chat_ids_sin_perder_configuracion_twilio(self):
+    def test_migracion_crea_tabla_push_sin_perder_configuracion_twilio(self):
         conexion = sqlite3.connect(self.ruta_db)
         try:
             conexion.execute("DROP TABLE configuracion_notificaciones")
@@ -121,20 +140,40 @@ class NotificacionesExternasTests(unittest.TestCase):
 
         configuracion = app_module._configuracion_notificaciones()
         self.assertEqual(configuracion["numeros_telefono"], ["+50680000001"])
-        self.assertEqual(configuracion["chat_ids"], [])
+        self.assertEqual(configuracion["suscripciones_push"], 0)
         self.assertEqual(configuracion["canal"], "sms")
         self.assertTrue(configuracion["habilitadas"])
+
+    def test_migracion_desactiva_configuracion_telegram_legacy(self):
+        conexion = sqlite3.connect(self.ruta_db)
+        try:
+            conexion.execute("""
+                INSERT INTO configuracion_notificaciones (
+                    id,
+                    numero_telefono,
+                    telegram_chat_ids,
+                    canal,
+                    habilitadas,
+                    fecha_actualizada
+                )
+                VALUES (1, '', '12345', 'telegram', 1, '2026-01-01')
+            """)
+            conexion.commit()
+        finally:
+            conexion.close()
+
+        database._crear_base_sqlite()
+
+        configuracion = app_module._configuracion_notificaciones()
+        self.assertEqual(configuracion["canal"], "push")
+        self.assertFalse(configuracion["habilitadas"])
+        self.assertEqual(configuracion["suscripciones_push"], 0)
 
     def test_configuracion_rechaza_numero_y_canal_invalidos(self):
         numero_invalido = self.guardar_configuracion(
             numeros_telefono=["88887777"]
         )
         canal_invalido = self.guardar_configuracion(canal="signal")
-        chat_id_invalido = self.guardar_configuracion(
-            canal="telegram",
-            numeros_telefono=[],
-            chat_ids=["not-a-chat-id"],
-        )
         duplicados = self.guardar_configuracion(
             numeros_telefono=["+50680000001", "+50680000001"]
         )
@@ -146,139 +185,221 @@ class NotificacionesExternasTests(unittest.TestCase):
 
         self.assertEqual(numero_invalido.status_code, 400)
         self.assertEqual(canal_invalido.status_code, 400)
-        self.assertEqual(chat_id_invalido.status_code, 400)
         self.assertEqual(duplicados.status_code, 400)
         self.assertEqual(demasiados.status_code, 400)
 
-    def test_vincular_chats_telegram_guarda_solo_inicios_privados(self):
-        self.guardar_configuracion(
-            canal="telegram",
-            numeros_telefono=[],
-            chat_ids=[],
-        )
-        actualizaciones = [
-            {
-                "update_id": 10,
-                "message": {
-                    "text": "/start",
-                    "chat": {"id": 12345, "type": "private"},
-                },
-            },
-            {
-                "update_id": 11,
-                "message": {
-                    "text": "/start@controlganado_bot",
-                    "chat": {"id": 67890, "type": "private"},
-                },
-            },
-            {
-                "update_id": 12,
-                "message": {
-                    "text": "",
-                    "chat": {"id": 54321, "type": "private"},
-                },
-            },
-            {
-                "update_id": 13,
-                "message": {
-                    "text": "/start",
-                    "chat": {"id": -10012345, "type": "group"},
-                },
-            },
-        ]
-        with patch.object(
-            app_module,
-            "_telegram_api_request",
-            side_effect=[
-                {"ok": True, "result": actualizaciones},
-                {"ok": True, "result": []},
-            ],
-        ) as telegram_api:
-            respuesta = self.cliente.post(
-                "/notificaciones/telegram/vincular",
-                headers=self.headers_admin,
+    def test_clave_publica_push_is_available_without_admin_token(self):
+        clave = "A" * 87
+        with patch.dict(app_module.os.environ, {"VAPID_PUBLIC_KEY": clave}):
+            respuesta = self.cliente.get(
+                "/notificaciones/push/clave-publica"
             )
 
         self.assertEqual(respuesta.status_code, 200)
-        self.assertEqual(respuesta.get_json()["chat_ids_vinculados"], 2)
-        self.assertEqual(
-            app_module._configuracion_notificaciones()["chat_ids"],
-            ["12345", "67890"],
-        )
-        self.assertEqual(telegram_api.call_count, 2)
-        self.assertEqual(
-            telegram_api.call_args_list[1].args[1]["offset"],
-            14,
-        )
+        self.assertEqual(respuesta.get_json(), {"clave_publica": clave})
+        self.assertEqual(respuesta.headers["Cache-Control"], "no-store")
 
-    def test_telegram_test_message_sends_to_each_linked_chat(self):
-        self.guardar_configuracion(
-            canal="telegram",
-            numeros_telefono=[],
-            chat_ids=["12345", "67890"],
-        )
-        with patch.object(
-            app_module,
-            "_enviar_mensaje_telegram",
-            side_effect=[
-                {"sid": "501", "estado": "accepted"},
-                {"sid": "502", "estado": "accepted"},
-            ],
-        ) as enviar:
-            respuesta = self.cliente.post(
-                "/notificaciones/prueba",
+    def test_clave_publica_push_reports_missing_vapid_configuration(self):
+        with patch.dict(app_module.os.environ, {"VAPID_PUBLIC_KEY": ""}):
+            respuesta = self.cliente.get(
+                "/notificaciones/push/clave-publica"
+            )
+
+        self.assertEqual(respuesta.status_code, 503)
+        self.assertIn("VAPID_PUBLIC_KEY", respuesta.get_json()["mensaje"])
+
+    def test_push_subscription_requires_admin_and_valid_https_endpoint(self):
+        sin_clave = self.guardar_suscripcion_push(clave=False)
+
+        self.assertEqual(sin_clave.status_code, 401)
+
+    def test_push_subscription_rejects_bad_endpoint(self):
+        suscripcion = self.suscripcion_push()
+        suscripcion["endpoint"] = "http://localhost/private"
+        with patch.dict(
+            app_module.os.environ,
+            {"VAPID_PUBLIC_KEY": "A" * 87},
+        ):
+            respuesta = self.guardar_suscripcion_push(suscripcion)
+
+        self.assertEqual(respuesta.status_code, 400)
+
+    def test_push_subscription_is_saved_and_removed_for_device(self):
+        suscripcion = self.suscripcion_push()
+        with patch.dict(
+            app_module.os.environ,
+            {"VAPID_PUBLIC_KEY": "A" * 87},
+        ):
+            guardada = self.guardar_suscripcion_push(suscripcion)
+            self.guardar_configuracion(
+                canal="push",
+                habilitadas=True,
+                numeros_telefono=[],
+            )
+            configuracion = self.cliente.get(
+                "/notificaciones/configuracion",
                 headers=self.headers_admin,
             )
+            eliminada = self.cliente.delete(
+                "/notificaciones/push/suscripcion",
+                headers=self.headers_admin,
+                json={"endpoint": suscripcion["endpoint"]},
+            )
+            vacia = self.cliente.get(
+                "/notificaciones/configuracion",
+                headers=self.headers_admin,
+            )
+
+        self.assertEqual(guardada.status_code, 200)
+        self.assertEqual(
+            configuracion.get_json()["suscripciones_push"],
+            1,
+        )
+        self.assertEqual(eliminada.status_code, 200)
+        self.assertEqual(vacia.get_json()["suscripciones_push"], 0)
+        self.assertFalse(vacia.get_json()["habilitadas"])
+
+    def test_push_subscription_limit_is_ten_devices(self):
+        with patch.dict(
+            app_module.os.environ,
+            {"VAPID_PUBLIC_KEY": "A" * 87},
+        ):
+            for indice in range(10):
+                respuesta = self.guardar_suscripcion_push(
+                    self.suscripcion_push(f"telefono-{indice}")
+                )
+                self.assertEqual(respuesta.status_code, 200)
+            respuesta_limite = self.guardar_suscripcion_push(
+                self.suscripcion_push("telefono-extra")
+            )
+
+        self.assertEqual(respuesta_limite.status_code, 409)
+
+    def test_configuracion_no_activa_push_sin_suscripcion(self):
+        respuesta = self.guardar_configuracion(
+            canal="push",
+            habilitadas=True,
+            numeros_telefono=[],
+        )
+
+        self.assertEqual(respuesta.status_code, 400)
+
+    def test_push_test_message_sends_to_each_subscribed_device(self):
+        with patch.dict(
+            app_module.os.environ,
+            {"VAPID_PUBLIC_KEY": "A" * 87},
+        ):
+            for identificador in ("telefono-1", "telefono-2"):
+                guardada = self.guardar_suscripcion_push(
+                    self.suscripcion_push(identificador)
+                )
+                self.assertEqual(guardada.status_code, 200)
+            self.guardar_configuracion(
+                canal="push",
+                numeros_telefono=[],
+            )
+            with patch.object(
+                app_module,
+                "_enviar_mensaje_push",
+                side_effect=[
+                    {"sid": "push-1", "estado": "201"},
+                    {"sid": "push-2", "estado": "201"},
+                ],
+            ) as enviar:
+                respuesta = self.cliente.post(
+                    "/notificaciones/prueba",
+                    headers=self.headers_admin,
+                )
 
         self.assertEqual(respuesta.status_code, 200)
         self.assertEqual(
             respuesta.get_json()["canales_enviados"],
-            ["telegram"],
+            ["push"],
         )
-        self.assertIn("comprueba el chat", respuesta.get_json()["mensaje"])
         self.assertEqual(respuesta.get_json()["mensajes_enviados"], 2)
         self.assertEqual(respuesta.get_json()["destinatarios_enviados"], 2)
+        self.assertIn("servicio push aceptó", respuesta.get_json()["mensaje"])
         self.assertEqual(
-            [llamada.args[0] for llamada in enviar.call_args_list],
-            ["12345", "67890"],
-        )
-
-    def test_telegram_api_sends_formatted_message(self):
-        with patch.dict(
-            app_module.os.environ,
-            {"TELEGRAM_BOT_TOKEN": "token-de-prueba"},
-        ):
-            respuesta = MagicMock()
-            respuesta.read.return_value = json.dumps({
-                "ok": True,
-                "result": {"message_id": 123},
-            }).encode("utf-8")
-            respuesta.__enter__.return_value = respuesta
-            with patch.object(
-                app_module.urllib.request,
-                "urlopen",
-                return_value=respuesta,
-            ) as urlopen:
-                resultado = app_module._enviar_mensaje_telegram(
-                    "12345",
-                    "Secado V-123: secar hoy. Fecha: 2026-06-01.",
-                )
-
-        solicitud = urlopen.call_args.args[0]
-        self.assertTrue(
-            solicitud.full_url.endswith("/bottoken-de-prueba/sendMessage")
-        )
-        self.assertEqual(resultado["sid"], "123")
-        self.assertEqual(
-            json.loads(solicitud.data.decode("utf-8")),
             {
-                "chat_id": 12345,
-                "text": (
-                    "🐄 Alerta Ganadera: Secado V-123: secar hoy. "
-                    "Fecha: 2026-06-01. Revisa la app."
-                ),
+                llamada.args[0]["endpoint"]
+                for llamada in enviar.call_args_list
+            },
+            {
+                "https://fcm.googleapis.com/fcm/send/telefono-1",
+                "https://fcm.googleapis.com/fcm/send/telefono-2",
             },
         )
+
+    def test_push_sender_formats_notification_payload_and_uses_vapid(self):
+        suscripcion = self.suscripcion_push()
+        respuesta_push = MagicMock(status_code=201)
+        with patch.dict(
+            app_module.os.environ,
+            {
+                "VAPID_PRIVATE_KEY": "private-key-test",
+                "VAPID_SUBJECT": "mailto:admin@example.com",
+            },
+        ):
+            with patch.object(
+                app_module,
+                "webpush",
+                return_value=respuesta_push,
+            ) as enviar:
+                resultado = app_module._enviar_mensaje_push(
+                    suscripcion,
+                    "Celo V-123: revisar hoy. Fecha: 2026-12-23.",
+                    "alerta-prueba",
+                )
+
+        parametros = enviar.call_args.kwargs
+        self.assertEqual(
+            parametros["subscription_info"],
+            suscripcion,
+        )
+        self.assertEqual(
+            json.loads(parametros["data"]),
+            {
+                "title": "Control Ganado",
+                "body": "🐄 Celo V-123: revisar hoy. Fecha: 2026-12-23.",
+                "url": "/",
+                "tag": "control-ganado-alerta-prueba",
+            },
+        )
+        self.assertEqual(
+            parametros["vapid_claims"],
+            {"sub": "mailto:admin@example.com"},
+        )
+        self.assertEqual(resultado["estado"], "201")
+
+    def test_expired_push_subscription_is_removed(self):
+        suscripcion = self.suscripcion_push()
+        self.guardar_suscripcion_push(suscripcion)
+        error = app_module.WebPushException(
+            "Gone",
+            response=MagicMock(status_code=410),
+        )
+        with patch.dict(
+            app_module.os.environ,
+            {
+                "VAPID_PRIVATE_KEY": "private-key-test",
+                "VAPID_SUBJECT": "mailto:admin@example.com",
+            },
+        ):
+            with patch.object(
+                app_module,
+                "webpush",
+                side_effect=error,
+            ):
+                with self.assertRaises(
+                    app_module.ErrorNotificacionExterna
+                ):
+                    app_module._enviar_mensaje_push(
+                        suscripcion,
+                        "Prueba",
+                        "alerta-prueba",
+                    )
+
+        self.assertEqual(app_module._suscripciones_push(), [])
 
     def test_configuracion_sin_clave_en_servidor_no_se_abre(self):
         with patch.dict(app_module.os.environ, {"NOTIFICATIONS_ADMIN_TOKEN": ""}):
@@ -528,7 +649,7 @@ class NotificacionesExternasTests(unittest.TestCase):
             {alerta["tipo"] for alerta in alertas_internas},
         )
 
-    def test_cron_envia_alertas_a_cada_chat_y_deduplica_individualmente(self):
+    def test_cron_envia_alertas_a_cada_dispositivo_y_deduplica(self):
         hoy = date(2026, 6, 1)
         conexion = sqlite3.connect(self.ruta_db)
         try:
@@ -548,20 +669,28 @@ class NotificacionesExternasTests(unittest.TestCase):
             conexion.commit()
         finally:
             conexion.close()
-        self.guardar_configuracion(
-            canal="telegram",
-            habilitadas=True,
-            numeros_telefono=[],
-            chat_ids=["12345", "67890"],
-        )
+        with patch.dict(
+            app_module.os.environ,
+            {"VAPID_PUBLIC_KEY": "A" * 87},
+        ):
+            for identificador in ("telefono-1", "telefono-2"):
+                guardada = self.guardar_suscripcion_push(
+                    self.suscripcion_push(identificador)
+                )
+                self.assertEqual(guardada.status_code, 200)
+            self.guardar_configuracion(
+                canal="push",
+                habilitadas=True,
+                numeros_telefono=[],
+            )
 
         with patch.object(app_module, "_fecha_hoy_local", return_value=hoy):
             with patch.object(
                 app_module,
-                "_enviar_mensaje_telegram",
+                "_enviar_mensaje_push",
                 side_effect=[
-                    {"sid": "uno", "estado": "accepted"},
-                    {"sid": "dos", "estado": "accepted"},
+                    {"sid": "uno", "estado": "201"},
+                    {"sid": "dos", "estado": "201"},
                 ],
             ) as enviar:
                 primera = self.cliente.get(
@@ -577,8 +706,14 @@ class NotificacionesExternasTests(unittest.TestCase):
         self.assertEqual(primera.get_json()["enviadas"], 2)
         self.assertEqual(segunda.get_json()["enviadas"], 0)
         self.assertEqual(
-            [llamada.args[0] for llamada in enviar.call_args_list],
-            ["12345", "67890"],
+            {
+                llamada.args[0]["endpoint"]
+                for llamada in enviar.call_args_list
+            },
+            {
+                "https://fcm.googleapis.com/fcm/send/telefono-1",
+                "https://fcm.googleapis.com/fcm/send/telefono-2",
+            },
         )
 
     def test_cron_requiere_secreto_y_respeta_notificaciones_desactivadas(self):

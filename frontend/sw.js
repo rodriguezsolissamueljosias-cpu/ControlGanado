@@ -1,4 +1,4 @@
-const CACHE_NAME = "control-ganado-shell-v10";
+const CACHE_NAME = "control-ganado-shell-v11";
 const APP_SHELL = [
     "/",
     "/index.html",
@@ -30,6 +30,65 @@ self.addEventListener("activate", (event) => {
                 .map((key) => caches.delete(key))
         )).then(() => self.clients.claim())
     );
+});
+
+self.addEventListener("push", (event) => {
+    let payload = {};
+    if (event.data) {
+        try {
+            payload = event.data.json();
+        } catch {
+            payload = { body: event.data.text() };
+        }
+    }
+
+    const destino = typeof payload.url === "string"
+        ? payload.url
+        : "/";
+    let url = "/";
+    try {
+        const candidata = new URL(destino, self.location.origin);
+        if (candidata.origin === self.location.origin) {
+            url = `${candidata.pathname}${candidata.search}${candidata.hash}`;
+        }
+    } catch {
+        url = "/";
+    }
+
+    event.waitUntil(self.registration.showNotification(
+        payload.title || "Control Ganado",
+        {
+            body: payload.body || "Tienes una alerta ganadera pendiente.",
+            icon: "/assets/icon-192.png",
+            badge: "/assets/icon-192.png",
+            tag: payload.tag || "control-ganado-alerta",
+            data: { url }
+        }
+    ));
+});
+
+self.addEventListener("notificationclick", (event) => {
+    event.notification.close();
+    const destino = event.notification.data
+        && typeof event.notification.data.url === "string"
+        ? event.notification.data.url
+        : "/";
+    const url = new URL(destino, self.location.origin);
+    const urlSegura = url.origin === self.location.origin
+        ? url.href
+        : self.location.origin;
+
+    event.waitUntil(clients.matchAll({
+        type: "window",
+        includeUncontrolled: true
+    }).then((ventanas) => {
+        for (const ventana of ventanas) {
+            if (ventana.url.startsWith(self.location.origin)) {
+                return ventana.navigate(urlSegura).then(() => ventana.focus());
+            }
+        }
+        return clients.openWindow(urlSegura);
+    }));
 });
 
 self.addEventListener("fetch", (event) => {

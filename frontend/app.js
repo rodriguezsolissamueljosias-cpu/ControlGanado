@@ -195,15 +195,15 @@ async function abrirConfiguracionNotificaciones() {
 }
 
 function actualizarFormularioDestinatariosNotificaciones() {
-    const esTelegram = document.getElementById(
+    const esPush = document.getElementById(
         "canalNotificaciones"
-    ).value === "telegram";
+    ).value === "push";
     document.getElementById(
         "seccionTelefonosNotificaciones"
-    ).hidden = esTelegram;
+    ).hidden = esPush;
     document.getElementById(
-        "seccionTelegramNotificaciones"
-    ).hidden = !esTelegram;
+        "seccionPushNotificaciones"
+    ).hidden = !esPush;
 }
 
 async function cargarConfiguracionNotificaciones(mensaje = "") {
@@ -222,7 +222,7 @@ async function cargarConfiguracionNotificaciones(mensaje = "") {
                 <h1>Configuración de notificaciones</h1>
                 <p>Las alertas internas de la app seguirán activas.</p>
             <div id="seccionTelefonosNotificaciones"
-                 ${configuracion.canal === "telegram" ? "hidden" : ""}>
+                 ${configuracion.canal === "push" ? "hidden" : ""}>
                 <label for="telefonosNotificaciones">
                     Teléfonos destinatarios (uno por línea, formato internacional)
                 </label>
@@ -231,31 +231,35 @@ async function cargarConfiguracionNotificaciones(mensaje = "") {
                               (configuracion.numeros_telefono || []).join("\n")
                           )}</textarea>
             </div>
-            <div id="seccionTelegramNotificaciones"
-                 ${configuracion.canal !== "telegram" ? "hidden" : ""}>
-                <label for="chatsTelegramNotificaciones">
-                    Chats de Telegram (se vinculan desde el bot)
-                </label>
-                <textarea id="chatsTelegramNotificaciones" rows="4"
-                          readonly>${escaparHTML(
-                              (configuracion.chat_ids || []).join("\n")
-                          )}</textarea>
+            <div id="seccionPushNotificaciones"
+                 ${configuracion.canal !== "push" ? "hidden" : ""}>
+                <p id="estadoSuscripcionPush">
+                    Dispositivos con notificaciones activadas:
+                    ${Number(configuracion.suscripciones_push) || 0}
+                </p>
                 <button type="button" class="boton-secundario"
-                        onclick="vincularChatsTelegram()">
-                    Vincular chats que enviaron /start
+                        ${configuracion.push_configurado ? "" : "disabled"}
+                        onclick="activarNotificacionesPush()">
+                    Activar notificaciones en este teléfono
+                </button>
+                <button type="button" class="boton-secundario"
+                        onclick="desactivarNotificacionesPush()">
+                    Desactivar en este teléfono
                 </button>
                 <p class="texto-ayuda">
-                    Guarda TELEGRAM_BOT_TOKEN en las variables de Vercel.
-                    Desde cada cuenta de Telegram, abre tu bot y envíale
-                    /start; luego pulsa Vincular chats.
+                    Permite notificaciones para recibir avisos de Control
+                    Ganado aunque la app esté cerrada.
+                    ${configuracion.push_configurado
+                        ? ""
+                        : "El administrador debe configurar las claves VAPID en Vercel primero."}
                 </p>
             </div>
             <label for="canalNotificaciones">Canal de envío</label>
                 <select id="canalNotificaciones"
                         onchange="actualizarFormularioDestinatariosNotificaciones()">
-                <option value="telegram"
-                    ${configuracion.canal === "telegram" ? "selected" : ""}>
-                    Telegram (gratis)
+                <option value="push"
+                    ${configuracion.canal === "push" ? "selected" : ""}>
+                    Notificación push (gratis)
                 </option>
                     <option value="whatsapp"
                         ${configuracion.canal === "whatsapp" ? "selected" : ""}>
@@ -310,9 +314,6 @@ async function guardarConfiguracionNotificaciones() {
         numeros_telefono: document.getElementById(
             "telefonosNotificaciones"
         ).value.split(/[\n,;]+/).map(numero => numero.trim()).filter(Boolean),
-        chat_ids: document.getElementById(
-            "chatsTelegramNotificaciones"
-        ).value.split(/[\n,;]+/).map(chatId => chatId.trim()).filter(Boolean),
         canal: document.getElementById("canalNotificaciones").value,
         habilitadas: document.getElementById(
             "notificacionesExternasActivas"
@@ -341,23 +342,109 @@ async function guardarConfiguracionNotificaciones() {
     }
 }
 
-async function vincularChatsTelegram() {
-    const estado = document.getElementById(
-        "estadoConfiguracionNotificaciones"
+function convertirClavePublicaPush(clave) {
+    const relleno = "=".repeat((4 - clave.length % 4) % 4);
+    const binario = window.atob(
+        (clave + relleno).replace(/-/g, "+").replace(/_/g, "/")
     );
-    estado.textContent = "Buscando chats de Telegram que enviaron /start...";
+    const bytes = new Uint8Array(binario.length);
+    for (let indice = 0; indice < binario.length; indice += 1) {
+        bytes[indice] = binario.charCodeAt(indice);
+    }
+    return bytes;
+}
+
+async function activarNotificacionesPush() {
+    const estado = document.getElementById(
+        "estadoSuscripcionPush"
+    );
+    estado.textContent = "Preparando las notificaciones de este teléfono...";
     estado.classList.remove("aviso-operacion", "aviso-error");
     try {
+        if (
+            !("serviceWorker" in navigator)
+            || !("PushManager" in window)
+            || !("Notification" in window)
+        ) {
+            throw new Error(
+                "Este navegador no permite notificaciones push."
+            );
+        }
+        if (Notification.permission === "denied") {
+            throw new Error(
+                "Las notificaciones están bloqueadas en los ajustes del navegador."
+            );
+        }
+        const permiso = Notification.permission === "granted"
+            ? "granted"
+            : await Notification.requestPermission();
+        if (permiso !== "granted") {
+            throw new Error(
+                "Permite las notificaciones para activarlas."
+            );
+        }
+        const respuestaClave = await fetch(
+            `${API_BASE_URL}/notificaciones/push/clave-publica`
+        );
+        const datosClave = await obtenerRespuestaNotificaciones(
+            respuestaClave
+        );
+        const registro = await navigator.serviceWorker.ready;
+        let suscripcion = await registro.pushManager.getSubscription();
+        if (!suscripcion) {
+            suscripcion = await registro.pushManager.subscribe({
+                userVisibleOnly: true,
+                applicationServerKey: convertirClavePublicaPush(
+                    datosClave.clave_publica
+                )
+            });
+        }
         const respuesta = await fetch(
-            `${API_BASE_URL}/notificaciones/telegram/vincular`,
+            `${API_BASE_URL}/notificaciones/push/suscripcion`,
             {
                 method: "POST",
                 headers: {
-                    Authorization: `Bearer ${tokenNotificacionesAdmin}`
-                }
+                    Authorization: `Bearer ${tokenNotificacionesAdmin}`,
+                    "Content-Type": "application/json"
+                },
+                body: JSON.stringify({ suscripcion: suscripcion.toJSON() })
             }
         );
         const resultado = await obtenerRespuestaNotificaciones(respuesta);
+        await cargarConfiguracionNotificaciones(resultado.mensaje);
+    } catch (error) {
+        estado.textContent = error.message;
+        estado.classList.add("aviso-operacion", "aviso-error");
+    }
+}
+
+async function desactivarNotificacionesPush() {
+    const estado = document.getElementById("estadoSuscripcionPush");
+    estado.textContent = "Desactivando notificaciones en este teléfono...";
+    estado.classList.remove("aviso-operacion", "aviso-error");
+    try {
+        const registro = await navigator.serviceWorker.ready;
+        const suscripcion = await registro.pushManager.getSubscription();
+        if (!suscripcion) {
+            throw new Error(
+                "Este teléfono todavía no tiene notificaciones activadas."
+            );
+        }
+        const respuesta = await fetch(
+            `${API_BASE_URL}/notificaciones/push/suscripcion`,
+            {
+                method: "DELETE",
+                headers: {
+                    Authorization: `Bearer ${tokenNotificacionesAdmin}`,
+                    "Content-Type": "application/json"
+                },
+                body: JSON.stringify({
+                    endpoint: suscripcion.endpoint
+                })
+            }
+        );
+        const resultado = await obtenerRespuestaNotificaciones(respuesta);
+        await suscripcion.unsubscribe();
         await cargarConfiguracionNotificaciones(resultado.mensaje);
     } catch (error) {
         estado.textContent = error.message;

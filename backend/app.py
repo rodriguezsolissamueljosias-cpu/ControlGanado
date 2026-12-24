@@ -16,6 +16,8 @@ import urllib.request
 from pathlib import Path
 from datetime import date, datetime, timedelta, timezone
 
+from pywebpush import WebPushException, webpush
+
 try:
     from .database import DB_PATH, conectar_base_datos, crear_base_datos
 except ImportError:
@@ -118,21 +120,32 @@ def _validar_token_notificaciones(nombre_variable):
 
 
 def _configuracion_notificaciones():
+    try:
+        _vapid_public_key()
+        push_configurado = True
+    except ErrorNotificacionExterna:
+        push_configurado = False
+
     conexion = conectar_base_datos(DB_PATH)
     try:
         fila = conexion.execute("""
-            SELECT numero_telefono, telegram_chat_ids, canal, habilitadas
+            SELECT numero_telefono, canal, habilitadas
             FROM configuracion_notificaciones
             WHERE id = 1
         """).fetchone()
+        cantidad_suscripciones = conexion.execute("""
+            SELECT COUNT(*) AS cantidad
+            FROM notificaciones_push
+        """).fetchone()["cantidad"]
     finally:
         conexion.close()
 
     if fila is None:
         return {
             "numeros_telefono": [],
-            "chat_ids": [],
-            "canal": "telegram",
+            "suscripciones_push": cantidad_suscripciones,
+            "push_configurado": push_configurado,
+            "canal": "push",
             "habilitadas": False,
         }
     return {
@@ -141,11 +154,8 @@ def _configuracion_notificaciones():
             for numero in fila["numero_telefono"].splitlines()
             if numero.strip()
         ],
-        "chat_ids": [
-            chat_id.strip()
-            for chat_id in fila["telegram_chat_ids"].splitlines()
-            if chat_id.strip()
-        ],
+        "suscripciones_push": cantidad_suscripciones,
+        "push_configurado": push_configurado,
         "canal": fila["canal"],
         "habilitadas": bool(fila["habilitadas"]),
     }
@@ -167,70 +177,111 @@ def _mensaje_alerta_externa(alerta):
     )
 
 
-def _telegram_api_request(metodo, datos):
-    token = os.environ.get("TELEGRAM_BOT_TOKEN", "").strip()
-    if not token:
+def _vapid_public_key():
+    clave = os.environ.get("VAPID_PUBLIC_KEY", "").strip()
+    if re.fullmatch(r"[A-Za-z0-9_-]{80,100}", clave) is None:
         raise ErrorNotificacionExterna(
-            "Configure TELEGRAM_BOT_TOKEN en el servidor."
+            "Configure una VAPID_PUBLIC_KEY válida en el servidor."
         )
+    return clave
 
-    solicitud = urllib.request.Request(
-        f"https://api.telegram.org/bot{token}/{metodo}",
-        data=json.dumps(datos).encode("utf-8"),
-        headers={"Content-Type": "application/json"},
-        method="POST",
-    )
+
+def _suscripciones_push():
+    conexion = conectar_base_datos(DB_PATH)
     try:
-        with urllib.request.urlopen(solicitud, timeout=15) as respuesta:
-            resultado = json.loads(respuesta.read().decode("utf-8"))
-    except urllib.error.HTTPError as error:
-        error.close()
-        raise ErrorNotificacionExterna(
-            f"Telegram rechazó la operación {metodo} (HTTP {error.code})."
-        ) from error
-    except urllib.error.URLError as error:
-        raise ErrorNotificacionExterna(
-            "No se pudo conectar con Telegram."
-        ) from error
-    except TimeoutError as error:
-        raise ErrorNotificacionExterna(
-            "Telegram tardó demasiado en responder."
-        ) from error
-    except (UnicodeDecodeError, json.JSONDecodeError) as error:
-        raise ErrorNotificacionExterna(
-            "Telegram devolvió una respuesta no válida."
-        ) from error
+        filas = conexion.execute("""
+            SELECT endpoint, suscripcion_json
+            FROM notificaciones_push
+            ORDER BY fecha_creada
+        """).fetchall()
+    finally:
+        conexion.close()
 
-    if not isinstance(resultado, dict) or resultado.get("ok") is not True:
-        raise ErrorNotificacionExterna(
-            f"Telegram rechazó la operación {metodo}."
+    suscripciones = []
+    for fila in filas:
+        try:
+            suscripcion = json.loads(fila["suscripcion_json"])
+        except json.JSONDecodeError as error:
+            raise ErrorNotificacionExterna(
+                "Hay una suscripción push inválida guardada."
+            ) from error
+        suscripciones.append(suscripcion)
+    return suscripciones
+
+
+def _borrar_suscripcion_push(endpoint):
+    conexion = conectar_base_datos(DB_PATH)
+    try:
+        conexion.execute(
+            "DELETE FROM notificaciones_push WHERE endpoint = ?",
+            (endpoint,),
         )
-    return resultado
+        cantidad = conexion.execute("""
+            SELECT COUNT(*) AS cantidad
+            FROM notificaciones_push
+        """).fetchone()["cantidad"]
+        if cantidad == 0:
+            conexion.execute("""
+                UPDATE configuracion_notificaciones
+                SET habilitadas = 0
+                WHERE id = 1 AND canal = 'push'
+            """)
+        conexion.commit()
+    finally:
+        conexion.close()
 
 
-def _enviar_mensaje_telegram(chat_id, mensaje):
-    texto = f"🐄 Alerta Ganadera: {mensaje} Revisa la app."
-    if len(texto) > 4096:
+def _enviar_mensaje_push(suscripcion, mensaje, alerta_id):
+    clave_privada = os.environ.get("VAPID_PRIVATE_KEY", "").strip()
+    subject = os.environ.get("VAPID_SUBJECT", "").strip()
+    if not clave_privada or not subject:
         raise ErrorNotificacionExterna(
-            "El mensaje supera el límite de Telegram."
+            "Configure VAPID_PRIVATE_KEY y VAPID_SUBJECT en el servidor."
         )
-
-    respuesta = _telegram_api_request("sendMessage", {
-        "chat_id": int(chat_id),
-        "text": texto,
-    })
-    resultado = respuesta.get("result")
-    if (
-        not isinstance(resultado, dict)
-        or isinstance(resultado.get("message_id"), bool)
-        or not isinstance(resultado.get("message_id"), int)
+    if not (
+        subject.startswith("mailto:")
+        or subject.startswith("https://")
     ):
         raise ErrorNotificacionExterna(
-            "Telegram aceptó una respuesta sin identificador de mensaje."
+            "VAPID_SUBJECT debe ser mailto:correo o una URL HTTPS."
         )
+
+    payload = {
+        "title": "Control Ganado",
+        "body": f"🐄 {mensaje}",
+        "url": "/",
+        "tag": f"control-ganado-{alerta_id}",
+    }
+    try:
+        respuesta = webpush(
+            subscription_info=suscripcion,
+            data=json.dumps(payload, ensure_ascii=False),
+            vapid_private_key=clave_privada,
+            vapid_claims={"sub": subject},
+            ttl=3600,
+            timeout=15,
+        )
+    except WebPushException as error:
+        estado = (
+            error.response.status_code
+            if error.response is not None
+            else None
+        )
+        if estado in (404, 410):
+            _borrar_suscripcion_push(suscripcion["endpoint"])
+            raise ErrorNotificacionExterna(
+                "La suscripción push expiró y se quitó del dispositivo."
+            ) from error
+        detalle = f" (HTTP {estado})" if estado else ""
+        raise ErrorNotificacionExterna(
+            f"El servicio push rechazó el envío{detalle}."
+        ) from error
+
     return {
-        "sid": str(resultado["message_id"]),
-        "estado": "accepted",
+        "sid": hashlib.sha256(
+            suscripcion["endpoint"].encode("utf-8")
+        ).hexdigest()[:16],
+        "estado": str(respuesta.status_code),
     }
 
 
@@ -1954,6 +2005,8 @@ def _generar_alertas(finca_id, incluir_descartadas=False):
 
 
 def _clave_canal_destinatario(canal, destinatario):
+    if isinstance(destinatario, dict):
+        destinatario = destinatario["endpoint"]
     huella_destinatario = hashlib.sha256(
         destinatario.encode("utf-8")
     ).hexdigest()
@@ -2011,8 +2064,12 @@ def _enviar_canal_alerta(alerta, destinatario, canal, registrar):
     ):
         return False
     mensaje = _mensaje_alerta_externa(alerta)
-    if canal == "telegram":
-        resultado = _enviar_mensaje_telegram(destinatario, mensaje)
+    if canal == "push":
+        resultado = _enviar_mensaje_push(
+            destinatario,
+            mensaje,
+            alerta["id"],
+        )
     else:
         resultado = _enviar_mensaje_twilio(canal, destinatario, mensaje)
     if registrar:
@@ -2032,7 +2089,7 @@ def _enviar_alerta_configurada(alerta, configuracion, registrar):
     mensajes_enviados = 0
 
     if configuracion["canal"] not in (
-        "telegram",
+        "push",
         "whatsapp",
         "sms",
         "ambos",
@@ -2046,8 +2103,8 @@ def _enviar_alerta_configurada(alerta, configuracion, registrar):
         }
 
     destinatarios = (
-        configuracion["chat_ids"]
-        if configuracion["canal"] == "telegram"
+        _suscripciones_push()
+        if configuracion["canal"] == "push"
         else configuracion["numeros_telefono"]
     )
     if not isinstance(destinatarios, list) or not destinatarios:
@@ -2060,19 +2117,21 @@ def _enviar_alerta_configurada(alerta, configuracion, registrar):
         }
 
     for indice, destinatario in enumerate(destinatarios, start=1):
-        if configuracion["canal"] == "telegram":
+        if configuracion["canal"] == "push":
             try:
                 if _enviar_canal_alerta(
                     alerta,
                     destinatario,
-                    "telegram",
+                    "push",
                     registrar,
                 ):
-                    canales_enviados.append("telegram")
-                    destinatarios_enviados.add(destinatario)
+                    canales_enviados.append("push")
+                    destinatarios_enviados.add(
+                        destinatario["endpoint"]
+                    )
                     mensajes_enviados += 1
             except ErrorNotificacionExterna as error:
-                errores.append(f"Destinatario {indice}, Telegram: {error}")
+                errores.append(f"Dispositivo {indice}, push: {error}")
             continue
 
         if configuracion["canal"] == "whatsapp":
@@ -2173,15 +2232,9 @@ def guardar_configuracion_notificaciones():
         }), 400
 
     numeros_telefono = datos.get("numeros_telefono", [])
-    chat_ids = datos.get("chat_ids", [])
     canal = datos.get("canal")
     habilitadas = datos.get("habilitadas")
-    if (
-        not isinstance(numeros_telefono, list)
-        or len(numeros_telefono) > 10
-        or not isinstance(chat_ids, list)
-        or len(chat_ids) > 10
-    ):
+    if not isinstance(numeros_telefono, list) or len(numeros_telefono) > 10:
         return jsonify({
             "ok": False,
             "mensaje": "Agrega hasta 10 destinatarios."
@@ -2190,28 +2243,16 @@ def guardar_configuracion_notificaciones():
         numero.strip() if isinstance(numero, str) else ""
         for numero in numeros_telefono
     ]
-    chat_ids = [
-        chat_id.strip() if isinstance(chat_id, str) else ""
-        for chat_id in chat_ids
-    ]
     if (
         any(
             re.fullmatch(r"\+[1-9][0-9]{7,14}", numero) is None
             for numero in numeros_telefono
         )
         or len(set(numeros_telefono)) != len(numeros_telefono)
-        or any(
-            re.fullmatch(r"[1-9][0-9]{0,19}", chat_id) is None
-            for chat_id in chat_ids
-        )
-        or len(set(chat_ids)) != len(chat_ids)
     ):
         return jsonify({
             "ok": False,
-            "mensaje": (
-                "Revisa los teléfonos internacionales y los IDs numéricos "
-                "de Telegram; no repitas destinatarios."
-            )
+            "mensaje": "Revisa los teléfonos internacionales; no los repitas."
         }), 400
     if canal in ("whatsapp", "sms", "ambos") and not 1 <= len(
         numeros_telefono
@@ -2220,15 +2261,22 @@ def guardar_configuracion_notificaciones():
             "ok": False,
             "mensaje": "Agrega de 1 a 10 teléfonos en formato internacional."
         }), 400
-    if canal == "telegram" and habilitadas is True and not chat_ids:
+    if (
+        canal == "push"
+        and habilitadas is True
+        and not _suscripciones_push()
+    ):
         return jsonify({
             "ok": False,
-            "mensaje": "Vincula al menos un chat de Telegram antes de activar."
+            "mensaje": (
+                "Activa las notificaciones en al menos un teléfono antes "
+                "de habilitar los avisos automáticos."
+            )
         }), 400
-    if canal not in ("telegram", "whatsapp", "sms", "ambos"):
+    if canal not in ("push", "whatsapp", "sms", "ambos"):
         return jsonify({
             "ok": False,
-            "mensaje": "Elige Telegram, WhatsApp, SMS o ambos canales."
+            "mensaje": "Elige notificación push, WhatsApp, SMS o ambos canales."
         }), 400
     if not isinstance(habilitadas, bool):
         return jsonify({
@@ -2242,21 +2290,18 @@ def guardar_configuracion_notificaciones():
             INSERT INTO configuracion_notificaciones (
                 id,
                 numero_telefono,
-                telegram_chat_ids,
                 canal,
                 habilitadas,
                 fecha_actualizada
             )
-            VALUES (1, ?, ?, ?, ?, ?)
+            VALUES (1, ?, ?, ?, ?)
             ON CONFLICT (id) DO UPDATE SET
                 numero_telefono = excluded.numero_telefono,
-                telegram_chat_ids = excluded.telegram_chat_ids,
                 canal = excluded.canal,
                 habilitadas = excluded.habilitadas,
                 fecha_actualizada = excluded.fecha_actualizada
         """, (
             "\n".join(numeros_telefono),
-            "\n".join(chat_ids),
             canal,
             int(habilitadas),
             datetime.now(timezone.utc).isoformat(),
@@ -2271,8 +2316,54 @@ def guardar_configuracion_notificaciones():
     })
 
 
-@app.route("/notificaciones/telegram/vincular", methods=["POST"])
-def vincular_chats_telegram():
+@app.route("/notificaciones/push/clave-publica", methods=["GET"])
+def obtener_clave_publica_push():
+    try:
+        clave = _vapid_public_key()
+    except ErrorNotificacionExterna as error:
+        return jsonify({"ok": False, "mensaje": str(error)}), 503
+    respuesta = jsonify({"clave_publica": clave})
+    respuesta.headers["Cache-Control"] = "no-store"
+    return respuesta
+
+
+def _validar_suscripcion_push(suscripcion):
+    if not isinstance(suscripcion, dict):
+        return False
+    endpoint = suscripcion.get("endpoint")
+    keys = suscripcion.get("keys")
+    if (
+        not isinstance(endpoint, str)
+        or len(endpoint) > 4096
+        or not isinstance(keys, dict)
+    ):
+        return False
+    try:
+        url = urllib.parse.urlsplit(endpoint)
+        puerto = url.port
+    except ValueError:
+        return False
+    if (
+        url.scheme != "https"
+        or not url.hostname
+        or url.username
+        or url.password
+        or puerto not in (None, 443)
+        or re.fullmatch(r"[A-Za-z0-9.-]+", url.hostname) is None
+    ):
+        return False
+    p256dh = keys.get("p256dh")
+    auth = keys.get("auth")
+    return (
+        isinstance(p256dh, str)
+        and re.fullmatch(r"[A-Za-z0-9_-]{80,120}", p256dh) is not None
+        and isinstance(auth, str)
+        and re.fullmatch(r"[A-Za-z0-9_-]{16,100}", auth) is not None
+    )
+
+
+@app.route("/notificaciones/push/suscripcion", methods=["POST"])
+def guardar_suscripcion_push():
     error_autorizacion = _validar_token_notificaciones(
         "NOTIFICATIONS_ADMIN_TOKEN"
     )
@@ -2280,105 +2371,85 @@ def vincular_chats_telegram():
         return error_autorizacion
 
     try:
-        respuesta = _telegram_api_request("getUpdates", {
-            "allowed_updates": ["message"],
-            "limit": 100,
-        })
+        _vapid_public_key()
     except ErrorNotificacionExterna as error:
-        return jsonify({"ok": False, "mensaje": str(error)}), 502
+        return jsonify({"ok": False, "mensaje": str(error)}), 503
 
-    actualizaciones = respuesta.get("result")
-    if not isinstance(actualizaciones, list):
+    datos = request.get_json(silent=True)
+    suscripcion = datos.get("suscripcion") if isinstance(datos, dict) else None
+    if not _validar_suscripcion_push(suscripcion):
         return jsonify({
             "ok": False,
-            "mensaje": "Telegram devolvió una lista de actualizaciones no válida."
-        }), 502
-
-    chats_detectados = set()
-    ids_actualizaciones = []
-    for actualizacion in actualizaciones:
-        if not isinstance(actualizacion, dict):
-            continue
-        update_id = actualizacion.get("update_id")
-        if isinstance(update_id, int) and not isinstance(update_id, bool):
-            ids_actualizaciones.append(update_id)
-        mensaje = actualizacion.get("message")
-        if not isinstance(mensaje, dict):
-            continue
-        texto = mensaje.get("text")
-        chat = mensaje.get("chat")
-        if (
-            not isinstance(texto, str)
-            or not texto.strip()
-            or texto.split(maxsplit=1)[0].split("@", 1)[0] != "/start"
-            or not isinstance(chat, dict)
-            or chat.get("type") != "private"
-        ):
-            continue
-        chat_id = chat.get("id")
-        if (
-            isinstance(chat_id, int)
-            and not isinstance(chat_id, bool)
-            and chat_id > 0
-        ):
-            chats_detectados.add(str(chat_id))
-
-    configuracion = _configuracion_notificaciones()
-    chats_existentes = configuracion["chat_ids"]
-    chats_agregados = sorted(chats_detectados - set(chats_existentes))
-    chats_guardados = sorted(set(chats_existentes) | chats_detectados)
+            "mensaje": "El navegador envió una suscripción push no válida."
+        }), 400
 
     conexion = conectar_base_datos(DB_PATH)
     try:
-        conexion.execute("""
-            INSERT INTO configuracion_notificaciones (
-                id,
-                numero_telefono,
-                telegram_chat_ids,
-                canal,
-                habilitadas,
-                fecha_actualizada
-            )
-            VALUES (1, ?, ?, ?, ?, ?)
-            ON CONFLICT (id) DO UPDATE SET
-                telegram_chat_ids = excluded.telegram_chat_ids,
-                fecha_actualizada = excluded.fecha_actualizada
-        """, (
-            "\n".join(configuracion["numeros_telefono"]),
-            "\n".join(chats_guardados),
-            configuracion["canal"],
-            int(configuracion["habilitadas"]),
-            datetime.now(timezone.utc).isoformat(),
-        ))
-        conexion.commit()
-    finally:
-        conexion.close()
-
-    if ids_actualizaciones:
-        try:
-            _telegram_api_request("getUpdates", {
-                "allowed_updates": ["message"],
-                "limit": 1,
-                "offset": max(ids_actualizaciones) + 1,
-                "timeout": 0,
-            })
-        except ErrorNotificacionExterna as error:
+        existente = conexion.execute("""
+            SELECT 1
+            FROM notificaciones_push
+            WHERE endpoint = ?
+        """, (suscripcion["endpoint"],)).fetchone()
+        cantidad = conexion.execute("""
+            SELECT COUNT(*) AS cantidad
+            FROM notificaciones_push
+        """).fetchone()["cantidad"]
+        if existente is None and cantidad >= 10:
             return jsonify({
                 "ok": False,
                 "mensaje": (
-                    "Los chats se guardaron, pero no se pudo confirmar la "
-                    f"lectura en Telegram: {error}"
-                ),
-                "chat_ids_vinculados": len(chats_agregados),
-            }), 502
+                    "Se alcanzó el límite de 10 dispositivos. Desactiva uno "
+                    "antes de agregar otro."
+                )
+            }), 409
+        conexion.execute("""
+            INSERT INTO notificaciones_push (
+                endpoint,
+                suscripcion_json,
+                fecha_creada
+            )
+            VALUES (?, ?, ?)
+            ON CONFLICT (endpoint) DO UPDATE SET
+                suscripcion_json = excluded.suscripcion_json,
+                fecha_creada = excluded.fecha_creada
+        """, (
+            suscripcion["endpoint"],
+            json.dumps(suscripcion, ensure_ascii=False),
+            datetime.now(timezone.utc).isoformat(),
+        ))
+        conexion.commit()
+        nueva_cantidad = conexion.execute("""
+            SELECT COUNT(*) AS cantidad
+            FROM notificaciones_push
+        """).fetchone()["cantidad"]
+    finally:
+        conexion.close()
 
     return jsonify({
         "ok": True,
-        "mensaje": (
-            f"Se vincularon {len(chats_agregados)} chats nuevos. "
-            "Los destinatarios deben iniciar el bot desde Telegram."
-        ),
-        "chat_ids_vinculados": len(chats_agregados),
+        "mensaje": "Las notificaciones quedaron activadas en este teléfono.",
+        "suscripciones_push": nueva_cantidad,
+    })
+
+
+@app.route("/notificaciones/push/suscripcion", methods=["DELETE"])
+def borrar_suscripcion_push():
+    error_autorizacion = _validar_token_notificaciones(
+        "NOTIFICATIONS_ADMIN_TOKEN"
+    )
+    if error_autorizacion:
+        return error_autorizacion
+    datos = request.get_json(silent=True)
+    endpoint = datos.get("endpoint") if isinstance(datos, dict) else None
+    if not isinstance(endpoint, str) or len(endpoint) > 4096:
+        return jsonify({
+            "ok": False,
+            "mensaje": "La suscripción push no es válida."
+        }), 400
+    _borrar_suscripcion_push(endpoint)
+    return jsonify({
+        "ok": True,
+        "mensaje": "Se desactivaron las notificaciones en este teléfono.",
     })
 
 
@@ -2392,19 +2463,20 @@ def enviar_notificacion_de_prueba():
 
     configuracion = _configuracion_notificaciones()
     destinatarios = (
-        configuracion["chat_ids"]
-        if configuracion["canal"] == "telegram"
+        _suscripciones_push()
+        if configuracion["canal"] == "push"
         else configuracion["numeros_telefono"]
     )
     if not destinatarios:
         return jsonify({
             "ok": False,
             "mensaje": (
-                "Vincula un chat de Telegram o guarda un teléfono antes de "
-                "probar."
+                "Activa notificaciones en este teléfono o guarda un teléfono "
+                "antes de probar."
             )
         }), 409
     alerta_prueba = {
+        "id": "prueba",
         "tipo": "prueba",
         "arete": "PRUEBA",
         "fecha_aviso": _fecha_hoy_local().isoformat(),
@@ -2422,8 +2494,9 @@ def enviar_notificacion_de_prueba():
             **resultado,
         }), 502
     mensaje_exito = (
-        "Telegram aceptó el mensaje; comprueba el chat."
-        if configuracion["canal"] == "telegram"
+        "El servicio push aceptó el aviso; comprueba las notificaciones "
+        "de este teléfono."
+        if configuracion["canal"] == "push"
         else (
             "El proveedor aceptó y puso en cola el mensaje; comprueba que "
             "llegó al teléfono."
@@ -2457,10 +2530,13 @@ def enviar_alertas_externas_programadas():
             "enviadas": 0,
         })
 
-    if configuracion["canal"] == "telegram" and not configuracion["chat_ids"]:
+    if configuracion["canal"] == "push" and not _suscripciones_push():
         return jsonify({
             "ok": False,
-            "mensaje": "Vincula al menos un chat de Telegram antes de activar."
+            "mensaje": (
+                "Activa notificaciones push en un teléfono antes de habilitar "
+                "los avisos automáticos."
+            )
         }), 409
 
     alertas = _generar_alertas(None, incluir_descartadas=True)

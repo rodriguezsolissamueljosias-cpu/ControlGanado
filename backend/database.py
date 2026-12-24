@@ -298,6 +298,18 @@ def _crear_base_sqlite():
             ADD COLUMN telegram_chat_ids TEXT NOT NULL DEFAULT ''
         """)
     cursor.execute("""
+        CREATE TABLE IF NOT EXISTS notificaciones_push (
+            endpoint TEXT PRIMARY KEY,
+            suscripcion_json TEXT NOT NULL,
+            fecha_creada TEXT NOT NULL
+        )
+    """)
+    cursor.execute("""
+        UPDATE configuracion_notificaciones
+        SET canal = 'push', habilitadas = 0
+        WHERE canal = 'telegram'
+    """)
+    cursor.execute("""
     CREATE TABLE IF NOT EXISTS alertas_externas_enviadas (
         alerta_id TEXT NOT NULL,
         canal TEXT NOT NULL,
@@ -519,6 +531,18 @@ def _crear_base_postgres():
             ALTER TABLE configuracion_notificaciones
             ADD COLUMN telegram_chat_ids TEXT NOT NULL DEFAULT ''
         """)
+    cursor.execute("""
+        CREATE TABLE IF NOT EXISTS notificaciones_push (
+            endpoint TEXT PRIMARY KEY,
+            suscripcion_json TEXT NOT NULL,
+            fecha_creada TEXT NOT NULL
+        )
+    """)
+    cursor.execute("""
+        UPDATE configuracion_notificaciones
+        SET canal = 'push', habilitadas = 0
+        WHERE canal = 'telegram'
+    """)
     cursor.execute("""
         CREATE TABLE IF NOT EXISTS alertas_externas_enviadas (
             alerta_id TEXT NOT NULL,

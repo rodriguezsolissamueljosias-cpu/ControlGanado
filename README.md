@@ -71,45 +71,85 @@ conectada. La aplicación no tiene inicio de sesión ni restricciones por IP:
 cualquiera con el enlace puede consultar, agregar, modificar y borrar
 registros. No guardes datos sensibles.
 
-## Notificaciones externas por Telegram
+## Notificaciones push en el teléfono
 
-Las alertas internas siguen funcionando igual. Al activar Telegram, el
-servidor envía las alertas reproductivas y de palpación a cada chat vinculado,
-una vez por alerta y destinatario. El Bot API de Telegram no cobra por mensajes
-de este volumen; el teléfono debe tener Telegram y cada persona debe iniciar el
-bot primero. No envía SMS ni mensajes de WhatsApp a partir de un número de
-teléfono.
+Las alertas internas se conservan. Con **Notificación push**, Control Ganado
+puede mostrar sus alertas reproductivas y de palpación en la barra del teléfono
+aunque la aplicación esté cerrada. Se requiere HTTPS, permiso de notificaciones
+y que el navegador/sistema permita notificaciones web. En iPhone, agrega la app
+a la pantalla de inicio antes de activarlas. Las suscripciones de hasta 10
+dispositivos quedan guardadas en la base de datos. El envío Web Push no cobra
+por mensaje; Vercel puede aplicar sus límites de uso.
 
-### Crear y vincular el bot
+### Preparar las claves VAPID
 
-1. En Telegram, busca **@BotFather**, envía `/newbot` y sigue sus instrucciones.
-      Guarda el token privado que te entregue; no lo envíes por el chat ni lo
-      incluyas en el código.
-2. En **Vercel > Project > Settings > Environment Variables**, agrega
-      `TELEGRAM_BOT_TOKEN` para **Production** con ese token. Agrega también
-      `NOTIFICATIONS_ADMIN_TOKEN` (clave aleatoria privada ASCII de 32 caracteres
-      o más) y `CRON_SECRET` (secreto aleatorio ASCII de 16 caracteres o más).
-      Después, vuelve a desplegar. No compartas el token ni las claves.
-3. Desde cada cuenta de Telegram que recibirá alertas, abre el bot y envíale
-      `/start`. Esto autoriza al bot a escribirle a esa cuenta.
-4. En Control Ganado, abre **Configuración de notificaciones**, escribe la
-      clave `NOTIFICATIONS_ADMIN_TOKEN`, selecciona Telegram y guarda con los
-      envíos automáticos todavía desactivados.
-5. Pulsa **Vincular chats que enviaron /start**. Cuando aparezcan los chats,
-      activa los envíos automáticos y vuelve a guardar.
-6. Pulsa **Enviar mensaje de prueba** para comprobar la entrega a los chats
-      vinculados.
+Instala las dependencias del proyecto:
 
-`vercel.json` programa la revisión diaria a las 14:00 UTC. Vercel Hobby ejecuta
-cron una vez al día, dentro de la hora programada, así que la computadora no
-necesita estar encendida. Las invocaciones cuentan para el consumo de Functions;
-consulta los [límites y precios de Cron en Vercel](https://vercel.com/docs/schedules/cron-jobs/usage-and-pricing).
-Si falta una variable o Telegram rechaza un mensaje, la alerta interna se
-conserva y el cron reporta el error.
+```powershell
+python -m pip install -r requirements.txt
+```
 
-La API oficial de WhatsApp (Meta Cloud API) no requiere Twilio, pero los
-mensajes proactivos con plantilla normalmente tienen un costo por mensaje
-entregado. Consulta los [precios de WhatsApp de Meta](https://developers.facebook.com/documentation/business-messaging/whatsapp/pricing).
+Luego ejecuta este comando en PowerShell para crear un par de claves. Guarda
+el resultado en un lugar privado; **VAPID_PRIVATE_KEY es secreto** y no debe
+enviarse por chat ni guardarse en el repositorio:
+
+```powershell
+@'
+import base64
+from cryptography.hazmat.primitives import serialization
+from py_vapid import Vapid
+
+vapid = Vapid()
+vapid.generate_keys()
+clave_publica = base64.urlsafe_b64encode(
+    vapid.public_key.public_bytes(
+        serialization.Encoding.X962,
+        serialization.PublicFormat.UncompressedPoint,
+    )
+).decode().rstrip("=")
+clave_privada = base64.b64encode(
+    vapid.private_key.private_bytes(
+        serialization.Encoding.DER,
+        serialization.PrivateFormat.PKCS8,
+        serialization.NoEncryption(),
+    )
+).decode()
+print(f"VAPID_PUBLIC_KEY={clave_publica}")
+print(f"VAPID_PRIVATE_KEY={clave_privada}")
+'@ | python -
+```
+
+En **Vercel > Project > Settings > Environment Variables**, agrega en Production
+las claves `VAPID_PUBLIC_KEY` y `VAPID_PRIVATE_KEY` que produjo el comando, y
+`VAPID_SUBJECT` con un contacto, por ejemplo `mailto:tu-correo@example.com`.
+Configura también `NOTIFICATIONS_ADMIN_TOKEN` (clave aleatoria privada ASCII
+de 32 caracteres o más) y `CRON_SECRET` (secreto aleatorio ASCII de 16
+caracteres o más). Nunca guardes estas claves en el código. Vuelve a desplegar
+después de configurarlas.
+Conserva las claves VAPID; si las cambias, los dispositivos deberán volver a
+activar la suscripción push.
+
+### Activar y probar desde el teléfono
+
+1. Abre Control Ganado publicado por HTTPS y entra a **Configuración de
+   notificaciones** con `NOTIFICATIONS_ADMIN_TOKEN`.
+2. Selecciona **Notificación push (gratis)** y pulsa **Activar notificaciones
+   en este teléfono**. Acepta el permiso que muestra el navegador.
+3. Activa **Enviar alertas automáticamente**, guarda la configuración y pulsa
+   **Enviar mensaje de prueba**. Debe aparecer un aviso titulado
+   **Control Ganado** en el teléfono.
+4. Para quitar este teléfono, pulsa **Desactivar en este teléfono**.
+
+El botón de prueba usa el servicio Web Push real una vez configuradas las claves.
+Un aviso aceptado por el servicio puede tardar en aparecer según la conexión y
+el sistema operativo. Si el usuario bloquea los avisos o elimina la app, el
+dispositivo se puede desactivar automáticamente al reportar una suscripción
+expirada.
+
+`vercel.json` revisa alertas una vez al día a las 14:00 UTC; el teléfono y la
+computadora no necesitan estar encendidos. La frecuencia y el inicio exacto
+dependen del plan de Vercel. Las alertas guardadas dentro de la aplicación
+siguen disponibles incluso si falla el envío push.
 
 ## Manejo de fincas y ganado suelto
 
