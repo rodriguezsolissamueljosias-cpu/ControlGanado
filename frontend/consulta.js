@@ -203,6 +203,7 @@ async function cargarAlertas() {
                         primer_celo: "Celo de novilla",
                         parto: "Parto",
                         secado: "Secado",
+                        regreso_lecheria: "Regreso a lechería",
                         palpacion: "Palpación"
                     };
                     return `

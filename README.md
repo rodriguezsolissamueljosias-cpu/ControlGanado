@@ -113,7 +113,10 @@ registrar su parto.
 Las alertas de inicio indican cuándo una vaca llega a los siete meses de
 gestación para iniciar el secado, calculado como dos meses antes de la fecha
 probable de parto. El aviso permanece pendiente hasta la fecha estimada del
-parto o hasta que se registre como finalizada.
+parto o hasta que se registre como finalizada. Si la vaca está en **Ganado
+suelto**, la aplicación avisa 15 días antes de la fecha probable de parto que
+se debe regresar a la lechería para el ordeño. Este aviso permanece activo
+hasta que se traslade a otra ubicación o se finalice la gestación.
 
 El aviso de celo postparto toma como fecha base **Última fecha de parto**. El
 aviso comienza 22 días después y permanece activo, mostrando el total de días

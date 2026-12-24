@@ -18,6 +18,7 @@ except ImportError:
 app = Flask(__name__)
 INTERVALO_PALPACION_MESES = 3
 MESES_ANTES_PARTO_PARA_SECADO = 2
+DIAS_ANTES_PARTO_PARA_REGRESO_LECHERIA = 15
 DIAS_PRIMER_CELO_POSTPARTO = 22
 DIAS_REAPARICION_ALERTA = 15
 MESES_PRIMER_CELO_NOVILLA = 18
@@ -1574,6 +1575,27 @@ def _generar_alertas(finca_id):
                     if dias_para_secado == 0
                     else "Secado pendiente; preparar la vaca para el parto "
                     f"previsto el {fecha.isoformat()}"
+                )
+            })
+
+        fecha_regreso_lecheria = fecha - timedelta(
+            days=DIAS_ANTES_PARTO_PARA_REGRESO_LECHERIA
+        )
+        if (
+            fila["finca_id"] == 0
+            and fecha_regreso_lecheria <= hoy
+        ):
+            alertas.append({
+                "tipo": "regreso_lecheria",
+                "arete": fila["arete"],
+                "finca_id": fila["finca_id"],
+                "fecha_referencia": fecha.isoformat(),
+                "fecha_aviso": fecha_regreso_lecheria.isoformat(),
+                "fecha": fecha_regreso_lecheria.isoformat(),
+                "dias": (fecha_regreso_lecheria - hoy).days,
+                "mensaje": (
+                    "Regresar del ganado suelto a la lechería para el ordeño; "
+                    f"parto previsto el {fecha.isoformat()}"
                 )
             })
 

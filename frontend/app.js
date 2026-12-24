@@ -414,7 +414,9 @@ async function cargarAlertasInicio() {
                                 ? "Parto"
                                 : a.tipo === "secado"
                                     ? "Secado"
-                                    : "Palpación"}</td>
+                                    : a.tipo === "regreso_lecheria"
+                                        ? "Regreso a lechería"
+                                        : "Palpación"}</td>
                     <td>${escaparHTML(a.arete)}</td>
                     <td>${formatearFechaAlerta(a.fecha_referencia)}</td>
                     <td>${formatearFechaAlerta(a.fecha_aviso || a.fecha)}</td>

@@ -25,15 +25,15 @@ class PalpacionesAlertasTests(unittest.TestCase):
         self.parche_db.stop()
         self.directorio_temporal.cleanup()
 
-    def agregar_animal(self, arete, etapa="Ganado"):
+    def agregar_animal(self, arete, etapa="Ganado", finca_id=1):
         conexion = sqlite3.connect(self.ruta_db)
         try:
             conexion.execute(
                 """
-                INSERT INTO animales (arete, sexo, etapa)
-                VALUES (?, 'Hembra', ?)
+                INSERT INTO animales (arete, sexo, etapa, finca_id)
+                VALUES (?, 'Hembra', ?, ?)
                 """,
-                (arete, etapa)
+                (arete, etapa, finca_id)
             )
             conexion.commit()
         finally:
@@ -183,6 +183,58 @@ class PalpacionesAlertasTests(unittest.TestCase):
             app_module._sumar_meses(parto_proximo, -2).isoformat(),
         )
         self.assertIn("Secado pendiente", secados[0]["mensaje"])
+
+    def test_alerta_regreso_a_lecheria_15_dias_antes_solo_para_ganado_suelto(self):
+        hoy = date(2026, 6, 1)
+        casos = (
+            ("REGRESO_HOY", 15, 0, "Confirmada"),
+            ("AUN_NO", 16, 0, "Activa"),
+            ("ATRASADA_SUELTA", -3, 0, "Activa"),
+            ("EN_FINCA", 15, 1, "Activa"),
+            ("FINALIZADA", 15, 0, "Finalizada"),
+        )
+        for arete, _, finca_id, _ in casos:
+            self.agregar_animal(arete, finca_id=finca_id)
+
+        conexion = sqlite3.connect(self.ruta_db)
+        try:
+            for arete, dias_hasta_parto, finca_id, estado in casos:
+                conexion.execute(
+                    """
+                    INSERT INTO gestaciones (
+                        arete, fecha_monta, fecha_probable_parto, estado
+                    )
+                    VALUES (?, ?, ?, ?)
+                    """,
+                    (
+                        arete,
+                        (hoy - timedelta(days=250)).isoformat(),
+                        (hoy + timedelta(days=dias_hasta_parto)).isoformat(),
+                        estado,
+                    ),
+                )
+            conexion.commit()
+        finally:
+            conexion.close()
+
+        with patch.object(app_module, "_fecha_hoy_local", return_value=hoy):
+            respuesta = self.cliente.get("/alertas")
+
+        self.assertEqual(respuesta.status_code, 200)
+        regresos = [
+            alerta for alerta in respuesta.get_json()
+            if alerta["tipo"] == "regreso_lecheria"
+        ]
+        por_arete = {alerta["arete"]: alerta for alerta in regresos}
+        self.assertEqual(set(por_arete), {"REGRESO_HOY", "ATRASADA_SUELTA"})
+        alerta = por_arete["REGRESO_HOY"]
+        self.assertEqual(alerta["fecha_aviso"], hoy.isoformat())
+        self.assertEqual(
+            alerta["fecha_referencia"],
+            (hoy + timedelta(days=15)).isoformat(),
+        )
+        self.assertIn("lechería para el ordeño", alerta["mensaje"])
+        self.assertEqual(por_arete["ATRASADA_SUELTA"]["dias"], -18)
 
     def test_alerta_celo_postparto_persiste_y_muestra_todos_los_dias_desde_el_parto(self):
         hoy = app_module._fecha_hoy_local()
