@@ -130,12 +130,16 @@ def _configuracion_notificaciones():
 
     if fila is None:
         return {
-            "numero_telefono": "",
+            "numeros_telefono": [],
             "canal": "whatsapp",
             "habilitadas": False,
         }
     return {
-        "numero_telefono": fila["numero_telefono"],
+        "numeros_telefono": [
+            numero.strip()
+            for numero in fila["numero_telefono"].splitlines()
+            if numero.strip()
+        ],
         "canal": fila["canal"],
         "habilitadas": bool(fila["habilitadas"]),
     }
@@ -1876,31 +1880,45 @@ def _generar_alertas(finca_id, incluir_descartadas=False):
     return [alerta for alerta in alertas if alerta["id"] not in descartadas]
 
 
-def _alerta_externa_ya_enviada(alerta_id, canal):
+def _clave_canal_destinatario(canal, numero_telefono):
+    huella_destinatario = hashlib.sha256(
+        numero_telefono.encode("utf-8")
+    ).hexdigest()
+    return f"{canal}:{huella_destinatario}"
+
+
+def _alerta_externa_ya_enviada(alerta_id, canal_destinatario):
     conexion = conectar_base_datos(DB_PATH)
     try:
         fila = conexion.execute("""
             SELECT 1
             FROM alertas_externas_enviadas
             WHERE alerta_id = ? AND canal = ?
-        """, (alerta_id, canal)).fetchone()
+        """, (alerta_id, canal_destinatario)).fetchone()
     finally:
         conexion.close()
     return fila is not None
 
 
-def _registrar_alerta_externa_enviada(alerta_id, canal, sid):
+def _registrar_alerta_externa_enviada(
+    alerta_id,
+    canal_destinatario,
+    sid,
+):
     conexion = conectar_base_datos(DB_PATH)
     try:
         conexion.execute("""
             INSERT INTO alertas_externas_enviadas (
-                alerta_id, canal, fecha_enviada, sid_mensaje
+                alerta_id,
+                canal,
+                fecha_enviada,
+                sid_mensaje
             )
             VALUES (?, ?, ?, ?)
             ON CONFLICT (alerta_id, canal) DO NOTHING
         """, (
             alerta_id,
-            canal,
+            canal_destinatario,
             datetime.now(timezone.utc).isoformat(),
             sid,
         ))
@@ -1909,18 +1927,25 @@ def _registrar_alerta_externa_enviada(alerta_id, canal, sid):
         conexion.close()
 
 
-def _enviar_canal_alerta(alerta, configuracion, canal, registrar):
-    if registrar and _alerta_externa_ya_enviada(alerta["id"], canal):
+def _enviar_canal_alerta(alerta, numero_telefono, canal, registrar):
+    clave_deduplicacion = _clave_canal_destinatario(
+        canal,
+        numero_telefono,
+    )
+    if registrar and _alerta_externa_ya_enviada(
+        alerta["id"],
+        clave_deduplicacion,
+    ):
         return False
     resultado = _enviar_mensaje_twilio(
         canal,
-        configuracion["numero_telefono"],
+        numero_telefono,
         _mensaje_alerta_externa(alerta),
     )
     if registrar:
         _registrar_alerta_externa_enviada(
             alerta["id"],
-            canal,
+            clave_deduplicacion,
             resultado["sid"],
         )
     return True
@@ -1930,58 +1955,96 @@ def _enviar_alerta_configurada(alerta, configuracion, registrar):
     canales_enviados = []
     errores = []
     avisos = []
+    destinatarios_enviados = set()
+    mensajes_enviados = 0
 
     if configuracion["canal"] not in ("whatsapp", "sms", "ambos"):
         return {
             "canales_enviados": canales_enviados,
             "errores": ["El canal guardado no es válido."],
             "avisos": avisos,
+            "destinatarios_enviados": 0,
+            "mensajes_enviados": 0,
         }
 
-    if configuracion["canal"] == "whatsapp":
-        try:
-            if _enviar_canal_alerta(
-                alerta, configuracion, "whatsapp", registrar
-            ):
-                canales_enviados.append("whatsapp")
-        except ErrorNotificacionExterna as error:
-            if os.environ.get("TWILIO_SMS_FROM", "").strip():
-                try:
-                    if _enviar_canal_alerta(
-                        alerta, configuracion, "sms", registrar
-                    ):
-                        canales_enviados.append("sms")
-                    avisos.append(
-                        "WhatsApp no estuvo disponible; se usó SMS."
-                    )
-                except ErrorNotificacionExterna as error_sms:
-                    errores.append(str(error))
-                    errores.append(str(error_sms))
-            else:
-                errores.append(str(error))
+    numeros = configuracion["numeros_telefono"]
+    if not isinstance(numeros, list) or not numeros:
         return {
             "canales_enviados": canales_enviados,
-            "errores": errores,
+            "errores": ["No hay destinatarios guardados."],
             "avisos": avisos,
+            "destinatarios_enviados": 0,
+            "mensajes_enviados": 0,
         }
 
-    canales = (
-        ("whatsapp", "sms")
-        if configuracion["canal"] == "ambos"
-        else ("sms",)
-    )
-    for canal in canales:
-        try:
-            if _enviar_canal_alerta(
-                alerta, configuracion, canal, registrar
-            ):
-                canales_enviados.append(canal)
-        except ErrorNotificacionExterna as error:
-            errores.append(str(error))
+    for indice, numero_telefono in enumerate(numeros, start=1):
+        if configuracion["canal"] == "whatsapp":
+            try:
+                if _enviar_canal_alerta(
+                    alerta,
+                    numero_telefono,
+                    "whatsapp",
+                    registrar,
+                ):
+                    canales_enviados.append("whatsapp")
+                    destinatarios_enviados.add(numero_telefono)
+                    mensajes_enviados += 1
+            except ErrorNotificacionExterna as error:
+                if os.environ.get("TWILIO_SMS_FROM", "").strip():
+                    try:
+                        if _enviar_canal_alerta(
+                            alerta,
+                            numero_telefono,
+                            "sms",
+                            registrar,
+                        ):
+                            canales_enviados.append("sms")
+                            destinatarios_enviados.add(numero_telefono)
+                            mensajes_enviados += 1
+                        avisos.append(
+                            f"WhatsApp no disponible para el destinatario "
+                            f"{indice}; se usó SMS."
+                        )
+                    except ErrorNotificacionExterna as error_sms:
+                        errores.append(
+                            f"Destinatario {indice}, WhatsApp: {error}"
+                        )
+                        errores.append(
+                            f"Destinatario {indice}, SMS: {error_sms}"
+                        )
+                else:
+                    errores.append(
+                        f"Destinatario {indice}, WhatsApp: {error}"
+                    )
+            continue
+
+        canales = (
+            ("whatsapp", "sms")
+            if configuracion["canal"] == "ambos"
+            else ("sms",)
+        )
+        for canal in canales:
+            try:
+                if _enviar_canal_alerta(
+                    alerta,
+                    numero_telefono,
+                    canal,
+                    registrar,
+                ):
+                    canales_enviados.append(canal)
+                    destinatarios_enviados.add(numero_telefono)
+                    mensajes_enviados += 1
+            except ErrorNotificacionExterna as error:
+                errores.append(
+                    f"Destinatario {indice}, {canal}: {error}"
+                )
+
     return {
-        "canales_enviados": canales_enviados,
+        "canales_enviados": list(dict.fromkeys(canales_enviados)),
         "errores": errores,
         "avisos": avisos,
+        "destinatarios_enviados": len(destinatarios_enviados),
+        "mensajes_enviados": mensajes_enviados,
     }
 
 
@@ -2012,19 +2075,36 @@ def guardar_configuracion_notificaciones():
             "mensaje": "Envía la configuración en formato JSON."
         }), 400
 
-    numero_telefono = datos.get("numero_telefono")
+    numeros_telefono = datos.get("numeros_telefono")
     canal = datos.get("canal")
     habilitadas = datos.get("habilitadas")
     if (
-        not isinstance(numero_telefono, str)
-        or re.fullmatch(r"\+[1-9][0-9]{7,14}", numero_telefono) is None
+        not isinstance(numeros_telefono, list)
+        or not 1 <= len(numeros_telefono) <= 10
+    ):
+        return jsonify({
+            "ok": False,
+            "mensaje": "Agrega de 1 a 10 teléfonos en formato internacional."
+        }), 400
+    numeros_telefono = [
+        numero.strip() if isinstance(numero, str) else ""
+        for numero in numeros_telefono
+    ]
+    if any(
+        re.fullmatch(r"\+[1-9][0-9]{7,14}", numero) is None
+        for numero in numeros_telefono
     ):
         return jsonify({
             "ok": False,
             "mensaje": (
-                "Escribe el teléfono en formato internacional, por ejemplo "
+                "Cada teléfono debe usar formato internacional, por ejemplo "
                 "+50612345678."
             )
+        }), 400
+    if len(set(numeros_telefono)) != len(numeros_telefono):
+        return jsonify({
+            "ok": False,
+            "mensaje": "No repitas el mismo teléfono."
         }), 400
     if canal not in ("whatsapp", "sms", "ambos"):
         return jsonify({
@@ -2050,7 +2130,7 @@ def guardar_configuracion_notificaciones():
                 habilitadas = excluded.habilitadas,
                 fecha_actualizada = excluded.fecha_actualizada
         """, (
-            numero_telefono,
+            "\n".join(numeros_telefono),
             canal,
             int(habilitadas),
             datetime.now(timezone.utc).isoformat(),
@@ -2074,10 +2154,10 @@ def enviar_notificacion_de_prueba():
         return error_autorizacion
 
     configuracion = _configuracion_notificaciones()
-    if not configuracion["numero_telefono"]:
+    if not configuracion["numeros_telefono"]:
         return jsonify({
             "ok": False,
-            "mensaje": "Guarda primero un número de teléfono."
+            "mensaje": "Guarda primero al menos un teléfono."
         }), 409
     alerta_prueba = {
         "tipo": "prueba",
@@ -2137,7 +2217,7 @@ def enviar_alertas_externas_programadas():
             configuracion,
             registrar=True,
         )
-        enviadas += len(resultado["canales_enviados"])
+        enviadas += resultado["mensajes_enviados"]
         if resultado["errores"]:
             errores.extend(
                 f"{alerta['tipo']} {alerta['arete']}: {error}"

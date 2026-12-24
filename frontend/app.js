@@ -167,6 +167,9 @@ function obtenerRespuestaNotificaciones(respuesta) {
                     && datos.canales_enviados.length
                     ? `Canales enviados: ${datos.canales_enviados.join(", ")}.`
                     : "",
+                datos && datos.mensajes_enviados
+                    ? `Mensajes enviados: ${datos.mensajes_enviados}.`
+                    : "",
                 Array.isArray(datos && datos.errores)
                     ? datos.errores.join(" ")
                     : ""
@@ -206,13 +209,14 @@ async function cargarConfiguracionNotificaciones(mensaje = "") {
             <section class="card formulario">
                 <h1>Configuración de notificaciones</h1>
                 <p>Las alertas internas de la app seguirán activas.</p>
-                <label for="telefonoNotificaciones">
-                    Teléfono personal (formato internacional)
+                <label for="telefonosNotificaciones">
+                    Teléfonos destinatarios (uno por línea, formato internacional)
                 </label>
-                <input id="telefonoNotificaciones" type="tel"
-                       inputmode="tel" placeholder="+50612345678"
-                       value="${escaparHTML(configuracion.numero_telefono)}"
-                       required>
+                <textarea id="telefonosNotificaciones" rows="4"
+                          placeholder="+50612345678"
+                          required>${escaparHTML(
+                              (configuracion.numeros_telefono || []).join("\n")
+                          )}</textarea>
                 <label for="canalNotificaciones">Canales</label>
                 <select id="canalNotificaciones">
                     <option value="whatsapp"
@@ -265,9 +269,9 @@ async function guardarConfiguracionNotificaciones() {
         "estadoConfiguracionNotificaciones"
     );
     const datos = {
-        numero_telefono: document.getElementById(
-            "telefonoNotificaciones"
-        ).value.trim(),
+        numeros_telefono: document.getElementById(
+            "telefonosNotificaciones"
+        ).value.split(/[\n,;]+/).map(numero => numero.trim()).filter(Boolean),
         canal: document.getElementById("canalNotificaciones").value,
         habilitadas: document.getElementById(
             "notificacionesExternasActivas"
@@ -320,6 +324,7 @@ async function probarNotificacionesExternas() {
             resultado.canales_enviados.length
                 ? `Canales: ${resultado.canales_enviados.join(", ")}.`
                 : "",
+            `Mensajes enviados: ${resultado.mensajes_enviados}; destinatarios: ${resultado.destinatarios_enviados}.`,
             ...(resultado.avisos || [])
         ].filter(Boolean).join(" ");
     } catch (error) {

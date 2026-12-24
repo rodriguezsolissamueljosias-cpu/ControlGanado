@@ -81,11 +81,13 @@ remitente SMS configurado. La opción **WhatsApp y SMS** intenta los dos canales
 Al activarlas por primera vez, se envían una vez las alertas que ya estén
 activas. Las alertas descartadas de la app no se pierden ni se modifican.
 
-Los mensajes contienen tipo de alerta, arete, motivo y fecha del aviso. El
-número se guarda en `configuracion_notificaciones` en la base conectada. La
-pantalla de configuración y el botón de prueba requieren la clave administrativa;
-no se agrega inicio de sesión al resto de la aplicación. Los secretos de Twilio
-y las claves se guardan solo en variables privadas de Vercel.
+Los mensajes contienen tipo de alerta, arete, motivo y fecha del aviso. Se
+pueden guardar hasta 10 números destinatarios (uno por línea) en
+`configuracion_notificaciones` en la base conectada. Se envía una copia a cada
+destinatario; Twilio cobra por mensaje y canal. La pantalla de configuración y
+el botón de prueba requieren la clave administrativa; no se agrega inicio de
+sesión al resto de la aplicación. Los secretos de Twilio y las claves se
+guardan solo en variables privadas de Vercel.
 
 ### Preparar Twilio
 
@@ -145,8 +147,9 @@ en el frontend. Después de agregarlos, vuelve a desplegar la aplicación.
 En la aplicación publicada:
 
 1. Abre **Configuración de notificaciones**.
-2. Escribe `NOTIFICATIONS_ADMIN_TOKEN`, tu teléfono en formato internacional
-   (por ejemplo `+506...`), el canal y activa los envíos automáticos.
+2. Escribe `NOTIFICATIONS_ADMIN_TOKEN`, los teléfonos en formato internacional
+   (uno por línea, por ejemplo `+506...`), el canal y activa los envíos
+   automáticos.
 3. Guarda y pulsa **Enviar mensaje de prueba**. El mensaje de prueba también se
    envía aunque los avisos automáticos estén apagados.
 4. Comprueba el teléfono y el registro de mensajes en Twilio. La respuesta

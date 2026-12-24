@@ -43,13 +43,15 @@ class NotificacionesExternasTests(unittest.TestCase):
         self,
         canal="sms",
         habilitadas=False,
-        numero_telefono="+50688887777",
+        numeros_telefono=None,
     ):
+        if numeros_telefono is None:
+            numeros_telefono = ["+50680000001"]
         return self.cliente.put(
             "/notificaciones/configuracion",
             headers=self.headers_admin,
             json={
-                "numero_telefono": numero_telefono,
+                "numeros_telefono": numeros_telefono,
                 "canal": canal,
                 "habilitadas": habilitadas,
             },
@@ -62,6 +64,7 @@ class NotificacionesExternasTests(unittest.TestCase):
         guardada = self.guardar_configuracion(
             canal="ambos",
             habilitadas=True,
+            numeros_telefono=["+50680000001", "+50680000002"],
         )
         self.assertEqual(guardada.status_code, 200)
 
@@ -73,7 +76,10 @@ class NotificacionesExternasTests(unittest.TestCase):
         self.assertEqual(
             respuesta.get_json(),
             {
-                "numero_telefono": "+50688887777",
+                "numeros_telefono": [
+                    "+50680000001",
+                    "+50680000002",
+                ],
                 "canal": "ambos",
                 "habilitadas": True,
             },
@@ -81,12 +87,22 @@ class NotificacionesExternasTests(unittest.TestCase):
 
     def test_configuracion_rechaza_numero_y_canal_invalidos(self):
         numero_invalido = self.guardar_configuracion(
-            numero_telefono="88887777"
+            numeros_telefono=["88887777"]
         )
         canal_invalido = self.guardar_configuracion(canal="telegram")
+        duplicados = self.guardar_configuracion(
+            numeros_telefono=["+50680000001", "+50680000001"]
+        )
+        demasiados = self.guardar_configuracion(
+            numeros_telefono=[
+                f"+506800000{i:02d}" for i in range(1, 12)
+            ]
+        )
 
         self.assertEqual(numero_invalido.status_code, 400)
         self.assertEqual(canal_invalido.status_code, 400)
+        self.assertEqual(duplicados.status_code, 400)
+        self.assertEqual(demasiados.status_code, 400)
 
     def test_configuracion_sin_clave_en_servidor_no_se_abre(self):
         with patch.dict(app_module.os.environ, {"NOTIFICATIONS_ADMIN_TOKEN": ""}):
@@ -109,11 +125,16 @@ class NotificacionesExternasTests(unittest.TestCase):
         )
 
     def test_prueba_envia_mensaje_al_numero_guardado(self):
-        self.guardar_configuracion()
+        self.guardar_configuracion(
+            numeros_telefono=["+50680000001", "+50680000002"]
+        )
         with patch.object(
             app_module,
             "_enviar_mensaje_twilio",
-            return_value={"sid": "SM-test", "estado": "queued"},
+            side_effect=[
+                {"sid": "SM-test-1", "estado": "queued"},
+                {"sid": "SM-test-2", "estado": "queued"},
+            ],
         ) as enviar:
             respuesta = self.cliente.post(
                 "/notificaciones/prueba",
@@ -122,8 +143,13 @@ class NotificacionesExternasTests(unittest.TestCase):
 
         self.assertEqual(respuesta.status_code, 200)
         self.assertEqual(respuesta.get_json()["canales_enviados"], ["sms"])
+        self.assertEqual(respuesta.get_json()["mensajes_enviados"], 2)
+        self.assertEqual(respuesta.get_json()["destinatarios_enviados"], 2)
         self.assertEqual(enviar.call_args.args[0], "sms")
-        self.assertEqual(enviar.call_args.args[1], "+50688887777")
+        self.assertEqual(
+            [llamada.args[1] for llamada in enviar.call_args_list],
+            ["+50680000001", "+50680000002"],
+        )
         self.assertIn("PRUEBA", enviar.call_args.args[2])
 
     def test_whatsapp_falla_y_la_prueba_usa_sms_si_esta_configurado(self):
@@ -324,6 +350,58 @@ class NotificacionesExternasTests(unittest.TestCase):
         self.assertIn(
             "palpacion",
             {alerta["tipo"] for alerta in alertas_internas},
+        )
+
+    def test_cron_envia_alertas_a_cada_numero_y_deduplica_individualmente(self):
+        hoy = date(2026, 6, 1)
+        conexion = sqlite3.connect(self.ruta_db)
+        try:
+            conexion.execute("""
+                INSERT INTO animales (
+                    arete, sexo, etapa, finca_id, ultima_fecha_parto
+                )
+                VALUES (?, 'Hembra', 'Ganado', 1, ?)
+            """, (
+                "VACA-DOS",
+                (hoy - timedelta(days=22)).isoformat(),
+            ))
+            conexion.execute("""
+                INSERT INTO palpaciones (arete, fecha, resultado)
+                VALUES (?, ?, 'No concluyente')
+            """, ("VACA-DOS", hoy.isoformat()))
+            conexion.commit()
+        finally:
+            conexion.close()
+        self.guardar_configuracion(
+            canal="whatsapp",
+            habilitadas=True,
+            numeros_telefono=["+50680000001", "+50680000002"],
+        )
+
+        with patch.object(app_module, "_fecha_hoy_local", return_value=hoy):
+            with patch.object(
+                app_module,
+                "_enviar_mensaje_twilio",
+                side_effect=[
+                    {"sid": "SM-uno", "estado": "queued"},
+                    {"sid": "SM-dos", "estado": "queued"},
+                ],
+            ) as enviar:
+                primera = self.cliente.get(
+                    "/cron/notificaciones",
+                    headers={"Authorization": f"Bearer {'B' * 32}"},
+                )
+                segunda = self.cliente.get(
+                    "/cron/notificaciones",
+                    headers={"Authorization": f"Bearer {'B' * 32}"},
+                )
+
+        self.assertEqual(primera.status_code, 200)
+        self.assertEqual(primera.get_json()["enviadas"], 2)
+        self.assertEqual(segunda.get_json()["enviadas"], 0)
+        self.assertEqual(
+            [llamada.args[1] for llamada in enviar.call_args_list],
+            ["+50680000001", "+50680000002"],
         )
 
     def test_cron_requiere_secreto_y_respeta_notificaciones_desactivadas(self):
