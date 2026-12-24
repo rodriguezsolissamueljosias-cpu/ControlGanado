@@ -44,14 +44,18 @@ class NotificacionesExternasTests(unittest.TestCase):
         canal="sms",
         habilitadas=False,
         numeros_telefono=None,
+        chat_ids=None,
     ):
         if numeros_telefono is None:
             numeros_telefono = ["+50680000001"]
+        if chat_ids is None:
+            chat_ids = []
         return self.cliente.put(
             "/notificaciones/configuracion",
             headers=self.headers_admin,
             json={
                 "numeros_telefono": numeros_telefono,
+                "chat_ids": chat_ids,
                 "canal": canal,
                 "habilitadas": habilitadas,
             },
@@ -80,16 +84,57 @@ class NotificacionesExternasTests(unittest.TestCase):
                     "+50680000001",
                     "+50680000002",
                 ],
+                "chat_ids": [],
                 "canal": "ambos",
                 "habilitadas": True,
             },
         )
 
+    def test_migracion_agrega_chat_ids_sin_perder_configuracion_twilio(self):
+        conexion = sqlite3.connect(self.ruta_db)
+        try:
+            conexion.execute("DROP TABLE configuracion_notificaciones")
+            conexion.execute("""
+                CREATE TABLE configuracion_notificaciones (
+                    id INTEGER PRIMARY KEY,
+                    numero_telefono TEXT NOT NULL,
+                    canal TEXT NOT NULL,
+                    habilitadas INTEGER NOT NULL,
+                    fecha_actualizada TEXT NOT NULL
+                )
+            """)
+            conexion.execute("""
+                INSERT INTO configuracion_notificaciones (
+                    id,
+                    numero_telefono,
+                    canal,
+                    habilitadas,
+                    fecha_actualizada
+                )
+                VALUES (1, '+50680000001', 'sms', 1, '2026-01-01')
+            """)
+            conexion.commit()
+        finally:
+            conexion.close()
+
+        database._crear_base_sqlite()
+
+        configuracion = app_module._configuracion_notificaciones()
+        self.assertEqual(configuracion["numeros_telefono"], ["+50680000001"])
+        self.assertEqual(configuracion["chat_ids"], [])
+        self.assertEqual(configuracion["canal"], "sms")
+        self.assertTrue(configuracion["habilitadas"])
+
     def test_configuracion_rechaza_numero_y_canal_invalidos(self):
         numero_invalido = self.guardar_configuracion(
             numeros_telefono=["88887777"]
         )
-        canal_invalido = self.guardar_configuracion(canal="telegram")
+        canal_invalido = self.guardar_configuracion(canal="signal")
+        chat_id_invalido = self.guardar_configuracion(
+            canal="telegram",
+            numeros_telefono=[],
+            chat_ids=["not-a-chat-id"],
+        )
         duplicados = self.guardar_configuracion(
             numeros_telefono=["+50680000001", "+50680000001"]
         )
@@ -101,8 +146,139 @@ class NotificacionesExternasTests(unittest.TestCase):
 
         self.assertEqual(numero_invalido.status_code, 400)
         self.assertEqual(canal_invalido.status_code, 400)
+        self.assertEqual(chat_id_invalido.status_code, 400)
         self.assertEqual(duplicados.status_code, 400)
         self.assertEqual(demasiados.status_code, 400)
+
+    def test_vincular_chats_telegram_guarda_solo_inicios_privados(self):
+        self.guardar_configuracion(
+            canal="telegram",
+            numeros_telefono=[],
+            chat_ids=[],
+        )
+        actualizaciones = [
+            {
+                "update_id": 10,
+                "message": {
+                    "text": "/start",
+                    "chat": {"id": 12345, "type": "private"},
+                },
+            },
+            {
+                "update_id": 11,
+                "message": {
+                    "text": "/start@controlganado_bot",
+                    "chat": {"id": 67890, "type": "private"},
+                },
+            },
+            {
+                "update_id": 12,
+                "message": {
+                    "text": "",
+                    "chat": {"id": 54321, "type": "private"},
+                },
+            },
+            {
+                "update_id": 13,
+                "message": {
+                    "text": "/start",
+                    "chat": {"id": -10012345, "type": "group"},
+                },
+            },
+        ]
+        with patch.object(
+            app_module,
+            "_telegram_api_request",
+            side_effect=[
+                {"ok": True, "result": actualizaciones},
+                {"ok": True, "result": []},
+            ],
+        ) as telegram_api:
+            respuesta = self.cliente.post(
+                "/notificaciones/telegram/vincular",
+                headers=self.headers_admin,
+            )
+
+        self.assertEqual(respuesta.status_code, 200)
+        self.assertEqual(respuesta.get_json()["chat_ids_vinculados"], 2)
+        self.assertEqual(
+            app_module._configuracion_notificaciones()["chat_ids"],
+            ["12345", "67890"],
+        )
+        self.assertEqual(telegram_api.call_count, 2)
+        self.assertEqual(
+            telegram_api.call_args_list[1].args[1]["offset"],
+            14,
+        )
+
+    def test_telegram_test_message_sends_to_each_linked_chat(self):
+        self.guardar_configuracion(
+            canal="telegram",
+            numeros_telefono=[],
+            chat_ids=["12345", "67890"],
+        )
+        with patch.object(
+            app_module,
+            "_enviar_mensaje_telegram",
+            side_effect=[
+                {"sid": "501", "estado": "accepted"},
+                {"sid": "502", "estado": "accepted"},
+            ],
+        ) as enviar:
+            respuesta = self.cliente.post(
+                "/notificaciones/prueba",
+                headers=self.headers_admin,
+            )
+
+        self.assertEqual(respuesta.status_code, 200)
+        self.assertEqual(
+            respuesta.get_json()["canales_enviados"],
+            ["telegram"],
+        )
+        self.assertIn("comprueba el chat", respuesta.get_json()["mensaje"])
+        self.assertEqual(respuesta.get_json()["mensajes_enviados"], 2)
+        self.assertEqual(respuesta.get_json()["destinatarios_enviados"], 2)
+        self.assertEqual(
+            [llamada.args[0] for llamada in enviar.call_args_list],
+            ["12345", "67890"],
+        )
+
+    def test_telegram_api_sends_formatted_message(self):
+        with patch.dict(
+            app_module.os.environ,
+            {"TELEGRAM_BOT_TOKEN": "token-de-prueba"},
+        ):
+            respuesta = MagicMock()
+            respuesta.read.return_value = json.dumps({
+                "ok": True,
+                "result": {"message_id": 123},
+            }).encode("utf-8")
+            respuesta.__enter__.return_value = respuesta
+            with patch.object(
+                app_module.urllib.request,
+                "urlopen",
+                return_value=respuesta,
+            ) as urlopen:
+                resultado = app_module._enviar_mensaje_telegram(
+                    "12345",
+                    "Secado V-123: secar hoy. Fecha: 2026-06-01.",
+                )
+
+        solicitud = urlopen.call_args.args[0]
+        self.assertTrue(
+            solicitud.full_url.endswith("/bottoken-de-prueba/sendMessage")
+        )
+        self.assertEqual(resultado["sid"], "123")
+        self.assertEqual(
+            json.loads(solicitud.data.decode("utf-8")),
+            {
+                "chat_id": 12345,
+                "text": (
+                    "🐄 Alerta Ganadera: Secado V-123: secar hoy. "
+                    "Fecha: 2026-06-01. Revisa la app."
+                ),
+            },
+        )
 
     def test_configuracion_sin_clave_en_servidor_no_se_abre(self):
         with patch.dict(app_module.os.environ, {"NOTIFICATIONS_ADMIN_TOKEN": ""}):
@@ -352,7 +528,7 @@ class NotificacionesExternasTests(unittest.TestCase):
             {alerta["tipo"] for alerta in alertas_internas},
         )
 
-    def test_cron_envia_alertas_a_cada_numero_y_deduplica_individualmente(self):
+    def test_cron_envia_alertas_a_cada_chat_y_deduplica_individualmente(self):
         hoy = date(2026, 6, 1)
         conexion = sqlite3.connect(self.ruta_db)
         try:
@@ -373,18 +549,19 @@ class NotificacionesExternasTests(unittest.TestCase):
         finally:
             conexion.close()
         self.guardar_configuracion(
-            canal="whatsapp",
+            canal="telegram",
             habilitadas=True,
-            numeros_telefono=["+50680000001", "+50680000002"],
+            numeros_telefono=[],
+            chat_ids=["12345", "67890"],
         )
 
         with patch.object(app_module, "_fecha_hoy_local", return_value=hoy):
             with patch.object(
                 app_module,
-                "_enviar_mensaje_twilio",
+                "_enviar_mensaje_telegram",
                 side_effect=[
-                    {"sid": "SM-uno", "estado": "queued"},
-                    {"sid": "SM-dos", "estado": "queued"},
+                    {"sid": "uno", "estado": "accepted"},
+                    {"sid": "dos", "estado": "accepted"},
                 ],
             ) as enviar:
                 primera = self.cliente.get(
@@ -400,8 +577,8 @@ class NotificacionesExternasTests(unittest.TestCase):
         self.assertEqual(primera.get_json()["enviadas"], 2)
         self.assertEqual(segunda.get_json()["enviadas"], 0)
         self.assertEqual(
-            [llamada.args[1] for llamada in enviar.call_args_list],
-            ["+50680000001", "+50680000002"],
+            [llamada.args[0] for llamada in enviar.call_args_list],
+            ["12345", "67890"],
         )
 
     def test_cron_requiere_secreto_y_respeta_notificaciones_desactivadas(self):

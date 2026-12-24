@@ -194,6 +194,18 @@ async function abrirConfiguracionNotificaciones() {
     await cargarConfiguracionNotificaciones();
 }
 
+function actualizarFormularioDestinatariosNotificaciones() {
+    const esTelegram = document.getElementById(
+        "canalNotificaciones"
+    ).value === "telegram";
+    document.getElementById(
+        "seccionTelefonosNotificaciones"
+    ).hidden = esTelegram;
+    document.getElementById(
+        "seccionTelegramNotificaciones"
+    ).hidden = !esTelegram;
+}
+
 async function cargarConfiguracionNotificaciones(mensaje = "") {
     try {
         const respuesta = await fetch(
@@ -209,16 +221,42 @@ async function cargarConfiguracionNotificaciones(mensaje = "") {
             <section class="card formulario">
                 <h1>Configuración de notificaciones</h1>
                 <p>Las alertas internas de la app seguirán activas.</p>
+            <div id="seccionTelefonosNotificaciones"
+                 ${configuracion.canal === "telegram" ? "hidden" : ""}>
                 <label for="telefonosNotificaciones">
                     Teléfonos destinatarios (uno por línea, formato internacional)
                 </label>
                 <textarea id="telefonosNotificaciones" rows="4"
-                          placeholder="+50612345678"
-                          required>${escaparHTML(
+                          placeholder="+50612345678">${escaparHTML(
                               (configuracion.numeros_telefono || []).join("\n")
                           )}</textarea>
-                <label for="canalNotificaciones">Canales</label>
-                <select id="canalNotificaciones">
+            </div>
+            <div id="seccionTelegramNotificaciones"
+                 ${configuracion.canal !== "telegram" ? "hidden" : ""}>
+                <label for="chatsTelegramNotificaciones">
+                    Chats de Telegram (se vinculan desde el bot)
+                </label>
+                <textarea id="chatsTelegramNotificaciones" rows="4"
+                          readonly>${escaparHTML(
+                              (configuracion.chat_ids || []).join("\n")
+                          )}</textarea>
+                <button type="button" class="boton-secundario"
+                        onclick="vincularChatsTelegram()">
+                    Vincular chats que enviaron /start
+                </button>
+                <p class="texto-ayuda">
+                    Guarda TELEGRAM_BOT_TOKEN en las variables de Vercel.
+                    Desde cada cuenta de Telegram, abre tu bot y envíale
+                    /start; luego pulsa Vincular chats.
+                </p>
+            </div>
+            <label for="canalNotificaciones">Canal de envío</label>
+                <select id="canalNotificaciones"
+                        onchange="actualizarFormularioDestinatariosNotificaciones()">
+                <option value="telegram"
+                    ${configuracion.canal === "telegram" ? "selected" : ""}>
+                    Telegram (gratis)
+                </option>
                     <option value="whatsapp"
                         ${configuracion.canal === "whatsapp" ? "selected" : ""}>
                         WhatsApp (SMS si Twilio rechaza WhatsApp)
@@ -272,6 +310,9 @@ async function guardarConfiguracionNotificaciones() {
         numeros_telefono: document.getElementById(
             "telefonosNotificaciones"
         ).value.split(/[\n,;]+/).map(numero => numero.trim()).filter(Boolean),
+        chat_ids: document.getElementById(
+            "chatsTelegramNotificaciones"
+        ).value.split(/[\n,;]+/).map(chatId => chatId.trim()).filter(Boolean),
         canal: document.getElementById("canalNotificaciones").value,
         habilitadas: document.getElementById(
             "notificacionesExternasActivas"
@@ -297,6 +338,30 @@ async function guardarConfiguracionNotificaciones() {
         estado.textContent = error.message;
         estado.classList.add("aviso-operacion", "aviso-error");
         return false;
+    }
+}
+
+async function vincularChatsTelegram() {
+    const estado = document.getElementById(
+        "estadoConfiguracionNotificaciones"
+    );
+    estado.textContent = "Buscando chats de Telegram que enviaron /start...";
+    estado.classList.remove("aviso-operacion", "aviso-error");
+    try {
+        const respuesta = await fetch(
+            `${API_BASE_URL}/notificaciones/telegram/vincular`,
+            {
+                method: "POST",
+                headers: {
+                    Authorization: `Bearer ${tokenNotificacionesAdmin}`
+                }
+            }
+        );
+        const resultado = await obtenerRespuestaNotificaciones(respuesta);
+        await cargarConfiguracionNotificaciones(resultado.mensaje);
+    } catch (error) {
+        estado.textContent = error.message;
+        estado.classList.add("aviso-operacion", "aviso-error");
     }
 }
 

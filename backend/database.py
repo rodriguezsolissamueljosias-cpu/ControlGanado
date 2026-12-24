@@ -281,11 +281,22 @@ def _crear_base_sqlite():
     CREATE TABLE IF NOT EXISTS configuracion_notificaciones (
         id INTEGER PRIMARY KEY,
         numero_telefono TEXT NOT NULL,
+        telegram_chat_ids TEXT NOT NULL DEFAULT '',
         canal TEXT NOT NULL,
         habilitadas INTEGER NOT NULL,
         fecha_actualizada TEXT NOT NULL
     )
     """)
+    existe_chat_ids = cursor.execute("""
+        SELECT 1
+        FROM pragma_table_info('configuracion_notificaciones')
+        WHERE name = ?
+    """, ("telegram_chat_ids",)).fetchone()
+    if existe_chat_ids is None:
+        cursor.execute("""
+            ALTER TABLE configuracion_notificaciones
+            ADD COLUMN telegram_chat_ids TEXT NOT NULL DEFAULT ''
+        """)
     cursor.execute("""
     CREATE TABLE IF NOT EXISTS alertas_externas_enviadas (
         alerta_id TEXT NOT NULL,
@@ -491,11 +502,23 @@ def _crear_base_postgres():
         CREATE TABLE IF NOT EXISTS configuracion_notificaciones (
             id INTEGER PRIMARY KEY,
             numero_telefono TEXT NOT NULL,
+            telegram_chat_ids TEXT NOT NULL DEFAULT '',
             canal TEXT NOT NULL,
             habilitadas INTEGER NOT NULL,
             fecha_actualizada TEXT NOT NULL
         )
     """)
+    existe_chat_ids = cursor.execute("""
+        SELECT 1
+        FROM information_schema.columns
+        WHERE table_name = 'configuracion_notificaciones'
+          AND column_name = 'telegram_chat_ids'
+    """).fetchone()
+    if existe_chat_ids is None:
+        cursor.execute("""
+            ALTER TABLE configuracion_notificaciones
+            ADD COLUMN telegram_chat_ids TEXT NOT NULL DEFAULT ''
+        """)
     cursor.execute("""
         CREATE TABLE IF NOT EXISTS alertas_externas_enviadas (
             alerta_id TEXT NOT NULL,

@@ -71,105 +71,45 @@ conectada. La aplicación no tiene inicio de sesión ni restricciones por IP:
 cualquiera con el enlace puede consultar, agregar, modificar y borrar
 registros. No guardes datos sensibles.
 
-## Notificaciones externas por WhatsApp y SMS
+## Notificaciones externas por Telegram
 
-Las alertas internas siguen funcionando igual. Si se activan las notificaciones
-externas, el servidor envía por Twilio las alertas reproductivas y de palpación
-una vez por alerta y canal. WhatsApp es el canal predeterminado; si se elige
-WhatsApp, pero Twilio rechaza el envío inicial, se usa SMS cuando hay un
-remitente SMS configurado. La opción **WhatsApp y SMS** intenta los dos canales.
-Al activarlas por primera vez, se envían una vez las alertas que ya estén
-activas. Las alertas descartadas de la app no se pierden ni se modifican.
+Las alertas internas siguen funcionando igual. Al activar Telegram, el
+servidor envía las alertas reproductivas y de palpación a cada chat vinculado,
+una vez por alerta y destinatario. El Bot API de Telegram no cobra por mensajes
+de este volumen; el teléfono debe tener Telegram y cada persona debe iniciar el
+bot primero. No envía SMS ni mensajes de WhatsApp a partir de un número de
+teléfono.
 
-Los mensajes contienen tipo de alerta, arete, motivo y fecha del aviso. Se
-pueden guardar hasta 10 números destinatarios (uno por línea) en
-`configuracion_notificaciones` en la base conectada. Se envía una copia a cada
-destinatario; Twilio cobra por mensaje y canal. La pantalla de configuración y
-el botón de prueba requieren la clave administrativa; no se agrega inicio de
-sesión al resto de la aplicación. Los secretos de Twilio y las claves se
-guardan solo en variables privadas de Vercel.
+### Crear y vincular el bot
 
-### Preparar Twilio
+1. En Telegram, busca **@BotFather**, envía `/newbot` y sigue sus instrucciones.
+      Guarda el token privado que te entregue; no lo envíes por el chat ni lo
+      incluyas en el código.
+2. En **Vercel > Project > Settings > Environment Variables**, agrega
+      `TELEGRAM_BOT_TOKEN` para **Production** con ese token. Agrega también
+      `NOTIFICATIONS_ADMIN_TOKEN` (clave aleatoria privada ASCII de 32 caracteres
+      o más) y `CRON_SECRET` (secreto aleatorio ASCII de 16 caracteres o más).
+      Después, vuelve a desplegar. No compartas el token ni las claves.
+3. Desde cada cuenta de Telegram que recibirá alertas, abre el bot y envíale
+      `/start`. Esto autoriza al bot a escribirle a esa cuenta.
+4. En Control Ganado, abre **Configuración de notificaciones**, escribe la
+      clave `NOTIFICATIONS_ADMIN_TOKEN`, selecciona Telegram y guarda con los
+      envíos automáticos todavía desactivados.
+5. Pulsa **Vincular chats que enviaron /start**. Cuando aparezcan los chats,
+      activa los envíos automáticos y vuelve a guardar.
+6. Pulsa **Enviar mensaje de prueba** para comprobar la entrega a los chats
+      vinculados.
 
-1. Crea una cuenta de Twilio y habilita facturación. Twilio cobra por los
-   mensajes según el país, canal y destino; revisa sus
-   [precios de SMS](https://www.twilio.com/en-us/sms/pricing) y
-   [precios de WhatsApp](https://www.twilio.com/en-us/whatsapp/pricing).
-   Las cuentas de prueba de SMS solo pueden enviar a destinatarios verificados;
-   para WhatsApp de prueba, el número debe unirse al Sandbox de Twilio.
-2. Para SMS, compra o configura en Twilio un número remitente que pueda enviar
-   SMS al país del teléfono receptor. Algunos países requieren registro
-   adicional.
-3. Para WhatsApp, habilita un remitente de WhatsApp Business en Twilio y
-   completa las aprobaciones que pida Meta. La persona receptora debe dar su
-   consentimiento para recibir mensajes por WhatsApp.
-4. En Twilio, crea y envía a aprobación una plantilla de WhatsApp tipo
-   **Utility**, en español, con este cuerpo:
+`vercel.json` programa la revisión diaria a las 14:00 UTC. Vercel Hobby ejecuta
+cron una vez al día, dentro de la hora programada, así que la computadora no
+necesita estar encendida. Las invocaciones cuentan para el consumo de Functions;
+consulta los [límites y precios de Cron en Vercel](https://vercel.com/docs/schedules/cron-jobs/usage-and-pricing).
+Si falta una variable o Telegram rechaza un mensaje, la alerta interna se
+conserva y el cron reporta el error.
 
-   ```text
-   🐄 Alerta Ganadera: {{1}}. Revisa la app.
-   ```
-
-   Usa como ejemplo para `{{1}}`:
-   `Celo postparto V-123: revisar si está en celo. Fecha: 2026-12-23.`
-   Guarda el Content SID de la plantilla aprobada. WhatsApp requiere plantillas
-   aprobadas para estos avisos iniciados por la aplicación fuera de la ventana
-      de atención de 24 horas. Consulta la
-      [guía de plantillas de Twilio](https://www.twilio.com/docs/whatsapp/tutorial/send-whatsapp-notification-messages-templates).
-5. Crea una API Key de Twilio tipo **Standard** y guarda su secreto, que solo
-   se muestra al crearla. Crea también un Messaging Service y agrega el
-   remitente de WhatsApp. Ten a mano el SID de la cuenta, SID y secreto de la
-   API Key, SID del servicio, remitente SMS y remitente de WhatsApp.
-
-### Configurar Vercel y probar
-
-En **Vercel > Project > Settings > Environment Variables**, agrega estas
-variables para **Production**. Usa una clave aleatoria larga, distinta para
-cada variable secreta:
-
-| Variable | Valor |
-| --- | --- |
-| `NOTIFICATIONS_ADMIN_TOKEN` | Clave aleatoria privada ASCII de al menos 32 caracteres que se escribe al abrir la configuración de la app |
-| `CRON_SECRET` | Secreto aleatorio ASCII de al menos 16 caracteres para la tarea programada de Vercel |
-| `TWILIO_ACCOUNT_SID` | SID de la cuenta Twilio |
-| `TWILIO_API_KEY` | SID de la API Key Standard, normalmente empieza con `SK` |
-| `TWILIO_API_SECRET` | Secreto de la API Key, se muestra al crearla |
-| `TWILIO_SMS_FROM` | Número Twilio emisor de SMS, en formato `+...` |
-| `TWILIO_WHATSAPP_FROM` | Remitente WhatsApp de Twilio, por ejemplo `whatsapp:+...` |
-| `TWILIO_MESSAGING_SERVICE_SID` | SID del Messaging Service que incluye el remitente WhatsApp |
-| `TWILIO_WHATSAPP_CONTENT_SID` | Content SID de la plantilla aprobada de WhatsApp |
-
-Si solo usarás SMS, puedes dejar sin configurar las variables específicas de
-WhatsApp; si solo usarás WhatsApp, configura también un remitente SMS para que
-esté disponible el respaldo automático. No pongas estos valores en el código ni
-en el frontend. Después de agregarlos, vuelve a desplegar la aplicación.
-
-En la aplicación publicada:
-
-1. Abre **Configuración de notificaciones**.
-2. Escribe `NOTIFICATIONS_ADMIN_TOKEN`, los teléfonos en formato internacional
-   (uno por línea, por ejemplo `+506...`), el canal y activa los envíos
-   automáticos.
-3. Guarda y pulsa **Enviar mensaje de prueba**. El mensaje de prueba también se
-   envía aunque los avisos automáticos estén apagados.
-4. Comprueba el teléfono y el registro de mensajes en Twilio. La respuesta
-   **aceptó y puso en cola** confirma que Twilio recibió la solicitud, no que el
-   operador ya la entregó al teléfono.
-
-`vercel.json` programa una revisión diaria a las 14:00 UTC. En el plan Hobby de
-Vercel se ejecuta una vez al día y puede empezar dentro de la hora programada;
-la computadora personal no necesita estar encendida. Vercel debe tener
-`CRON_SECRET` configurado y se debe volver a desplegar para activar la tarea.
-Consulta la documentación de Vercel sobre
-[frecuencia y seguridad de Cron](https://vercel.com/docs/schedules/cron-jobs/manage-cron-jobs).
-Las invocaciones cuentan para el consumo de Functions del proyecto; revisa los
-[límites y precios de Cron en Vercel](https://vercel.com/docs/schedules/cron-jobs/usage-and-pricing).
-Si falta una cuenta o variable de Twilio, la alerta interna permanece y el
-registro de la tarea reporta el error para poder corregirlo.
-El cron marca como enviado un mensaje cuando Twilio lo acepta y lo pone en
-cola; la entrega final también depende de Twilio, WhatsApp y el operador
-telefónico. Los intentos automáticos de respaldo SMS se hacen si Twilio rechaza
-el envío inicial por WhatsApp.
+La API oficial de WhatsApp (Meta Cloud API) no requiere Twilio, pero los
+mensajes proactivos con plantilla normalmente tienen un costo por mensaje
+entregado. Consulta los [precios de WhatsApp de Meta](https://developers.facebook.com/documentation/business-messaging/whatsapp/pricing).
 
 ## Manejo de fincas y ganado suelto
 
