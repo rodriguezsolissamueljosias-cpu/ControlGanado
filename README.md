@@ -71,85 +71,11 @@ conectada. La aplicación no tiene inicio de sesión ni restricciones por IP:
 cualquiera con el enlace puede consultar, agregar, modificar y borrar
 registros. No guardes datos sensibles.
 
-## Notificaciones push en el teléfono
+## Alertas solo dentro de la aplicación
 
-Las alertas internas se conservan. Con **Notificación push**, Control Ganado
-puede mostrar sus alertas reproductivas y de palpación en la barra del teléfono
-aunque la aplicación esté cerrada. Se requiere HTTPS, permiso de notificaciones
-y que el navegador/sistema permita notificaciones web. En iPhone, agrega la app
-a la pantalla de inicio antes de activarlas. Las suscripciones de hasta 10
-dispositivos quedan guardadas en la base de datos. El envío Web Push no cobra
-por mensaje; Vercel puede aplicar sus límites de uso.
-
-### Preparar las claves VAPID
-
-Instala las dependencias del proyecto:
-
-```powershell
-python -m pip install -r requirements.txt
-```
-
-Luego ejecuta este comando en PowerShell para crear un par de claves. Guarda
-el resultado en un lugar privado; **VAPID_PRIVATE_KEY es secreto** y no debe
-enviarse por chat ni guardarse en el repositorio:
-
-```powershell
-@'
-import base64
-from cryptography.hazmat.primitives import serialization
-from py_vapid import Vapid
-
-vapid = Vapid()
-vapid.generate_keys()
-clave_publica = base64.urlsafe_b64encode(
-    vapid.public_key.public_bytes(
-        serialization.Encoding.X962,
-        serialization.PublicFormat.UncompressedPoint,
-    )
-).decode().rstrip("=")
-clave_privada = base64.b64encode(
-    vapid.private_key.private_bytes(
-        serialization.Encoding.DER,
-        serialization.PrivateFormat.PKCS8,
-        serialization.NoEncryption(),
-    )
-).decode()
-print(f"VAPID_PUBLIC_KEY={clave_publica}")
-print(f"VAPID_PRIVATE_KEY={clave_privada}")
-'@ | python -
-```
-
-En **Vercel > Project > Settings > Environment Variables**, agrega en Production
-las claves `VAPID_PUBLIC_KEY` y `VAPID_PRIVATE_KEY` que produjo el comando, y
-`VAPID_SUBJECT` con un contacto, por ejemplo `mailto:tu-correo@example.com`.
-Configura también `NOTIFICATIONS_ADMIN_TOKEN` (clave aleatoria privada ASCII
-de 32 caracteres o más) y `CRON_SECRET` (secreto aleatorio ASCII de 16
-caracteres o más). Nunca guardes estas claves en el código. Vuelve a desplegar
-después de configurarlas.
-Conserva las claves VAPID; si las cambias, los dispositivos deberán volver a
-activar la suscripción push.
-
-### Activar y probar desde el teléfono
-
-1. Abre Control Ganado publicado por HTTPS y entra a **Configuración de
-   notificaciones** con `NOTIFICATIONS_ADMIN_TOKEN`.
-2. Selecciona **Notificación push (gratis)** y pulsa **Activar notificaciones
-   en este teléfono**. Acepta el permiso que muestra el navegador.
-3. Activa **Enviar alertas automáticamente**, guarda la configuración y pulsa
-   **Enviar mensaje de prueba**. Debe aparecer un aviso titulado
-   **Control Ganado** en el teléfono.
-4. Para quitar este teléfono, pulsa **Desactivar en este teléfono**.
-
-El botón de prueba usa el servicio Web Push real una vez configuradas las claves.
-Un aviso aceptado por el servicio puede tardar en aparecer según la conexión y
-el sistema operativo. Si el usuario bloquea los avisos o elimina la app, el
-dispositivo se puede desactivar automáticamente al reportar una suscripción
-expirada.
-
-`vercel.json` revisa alertas una vez al día a las 14:00 UTC; el teléfono y la
-computadora no necesitan estar encendidos. La frecuencia y el inicio exacto
-dependen del plan de Vercel. Las alertas guardadas dentro de la aplicación
-siguen disponibles incluso si falla el envío push.
+Las alertas reproductivas y de palpaciones se consultan dentro de Control
+Ganado. La aplicación no envía alertas por WhatsApp, SMS, Telegram ni
+notificaciones push.
 
 ## Manejo de fincas y ganado suelto
 

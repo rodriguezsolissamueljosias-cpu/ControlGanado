@@ -1,8 +1,0 @@
-{
-  "crons": [
-    {
-      "path": "/cron/notificaciones",
-      "schedule": "0 14 * * *"
-    }
-  ]
-}

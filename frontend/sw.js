@@ -1,4 +1,4 @@
-const CACHE_NAME = "control-ganado-shell-v11";
+const CACHE_NAME = "control-ganado-shell-v12";
 const APP_SHELL = [
     "/",
     "/index.html",
@@ -28,67 +28,22 @@ self.addEventListener("activate", (event) => {
             keys
                 .filter((key) => key.startsWith("control-ganado-shell-") && key !== CACHE_NAME)
                 .map((key) => caches.delete(key))
-        )).then(() => self.clients.claim())
-    );
-});
-
-self.addEventListener("push", (event) => {
-    let payload = {};
-    if (event.data) {
-        try {
-            payload = event.data.json();
-        } catch {
-            payload = { body: event.data.text() };
-        }
-    }
-
-    const destino = typeof payload.url === "string"
-        ? payload.url
-        : "/";
-    let url = "/";
-    try {
-        const candidata = new URL(destino, self.location.origin);
-        if (candidata.origin === self.location.origin) {
-            url = `${candidata.pathname}${candidata.search}${candidata.hash}`;
-        }
-    } catch {
-        url = "/";
-    }
-
-    event.waitUntil(self.registration.showNotification(
-        payload.title || "Control Ganado",
-        {
-            body: payload.body || "Tienes una alerta ganadera pendiente.",
-            icon: "/assets/icon-192.png",
-            badge: "/assets/icon-192.png",
-            tag: payload.tag || "control-ganado-alerta",
-            data: { url }
-        }
-    ));
-});
-
-self.addEventListener("notificationclick", (event) => {
-    event.notification.close();
-    const destino = event.notification.data
-        && typeof event.notification.data.url === "string"
-        ? event.notification.data.url
-        : "/";
-    const url = new URL(destino, self.location.origin);
-    const urlSegura = url.origin === self.location.origin
-        ? url.href
-        : self.location.origin;
-
-    event.waitUntil(clients.matchAll({
-        type: "window",
-        includeUncontrolled: true
-    }).then((ventanas) => {
-        for (const ventana of ventanas) {
-            if (ventana.url.startsWith(self.location.origin)) {
-                return ventana.navigate(urlSegura).then(() => ventana.focus());
+        )).then(() => {
+            if (!self.registration.pushManager) {
+                return;
             }
-        }
-        return clients.openWindow(urlSegura);
-    }));
+            return self.registration.pushManager.getSubscription()
+                .then((suscripcion) => (
+                    suscripcion ? suscripcion.unsubscribe() : undefined
+                ))
+                .catch((error) => {
+                    console.error(
+                        "No se pudo quitar la suscripción push anterior.",
+                        error
+                    );
+                });
+        }).then(() => self.clients.claim())
+    );
 });
 
 self.addEventListener("fetch", (event) => {
